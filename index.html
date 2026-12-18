@@ -4,10 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>КПК Сталкера • Терминал Зоны</title>
-<script src="https://telegram.org"></script>
-<link rel="stylesheet" href="https://unpkg.com"/>
-<script src="https://unpkg.com"></script>
-<script src="https://unpkg.com"></script>
 <style>
 :root{--bg:#121615;--panel:#181E1C;--border:#3C4844;--amber:#CFAF70;--green:#7FB069;--red:#C62828;--text:#DCE3DF;--muted:#86948E}
 *{box-sizing:border-box;margin:0;padding:0;font-family:'Courier New',Consolas,monospace;-webkit-tap-highlight-color:transparent}
@@ -91,6 +87,7 @@ nav .para{flex:1;padding:8px 4px;font-size:11px}
         <div class="para act" onclick="openPinModal()"><span>📌 МЕТКА НА КАРТУ</span></div>
       </div>
     </div>
+
     <div class="page" id="pgNet">
       <div class="row" style="margin-bottom:5px">
         <div class="para act" id="sub0" style="flex:1" onclick="setNetSub(0)"><span>💬 ЧАТЫ</span></div>
@@ -146,7 +143,6 @@ nav .para{flex:1;padding:8px 4px;font-size:11px}
     </div>
   </div>
 </div>
-
 <nav>
   <div class="para act" id="tab0" onclick="switchTab(0)"><span>🗺 КАРТА</span></div>
   <div class="para" id="tab1" onclick="switchTab(1)"><span>📡 СЕТЬ</span></div>
@@ -186,21 +182,24 @@ nav .para{flex:1;padding:8px 4px;font-size:11px}
     </div>
   </div>
 </div>
+
 <script>
 const CDN_LIBS = [
-  ['script', 'https://telegram.' + 'org/js/telegram-web-app.js'],
-  ['link', 'https://unpkg.' + 'com/leaflet@1.9.4/dist/leaflet.css'],
-  ['script', 'https://unpkg.' + 'com/leaflet@1.9.4/dist/leaflet.js'],
-  ['script', 'https://unpkg.' + 'com/nostr-tools@1.17.0/lib/nostr.bundle.js']
+  ['link', 'https://cdn.jsdelivr.' + 'net/npm/leaflet@1.9.4/dist/leaflet.css'],
+  ['script', 'https://cdn.jsdelivr.' + 'net/npm/leaflet@1.9.4/dist/leaflet.js'],
+  ['script', 'https://cdn.jsdelivr.' + 'net/npm/nostr-tools@1.17.0/lib/nostr.bundle.js'],
+  ['script', 'https://telegram.' + 'org/js/telegram-web-app.js']
 ];
 
 function loadDeps(cb) {
-  let left = CDN_LIBS.length;
+  let done = false, left = CDN_LIBS.length;
+  const finish = () => { if (!done) { done = true; cb(); } };
+  setTimeout(finish, 2200);
   CDN_LIBS.forEach(([tag, url]) => {
     const el = document.createElement(tag);
     if (tag === 'link') { el.rel = 'stylesheet'; el.href = url; }
     else { el.src = url; el.async = false; }
-    el.onload = el.onerror = () => { if (--left === 0) cb(); };
+    el.onload = el.onerror = () => { if (--left <= 0) finish(); };
     document.head.appendChild(el);
   });
 }
@@ -280,9 +279,9 @@ async function decryptRoom(cipherStr) {
   return null;
 }
 
-function getPub() { return window.NostrTools.getPublicKey(S.priv); }
-
+function getPub() { return window.NostrTools ? window.NostrTools.getPublicKey(S.priv) : ''; }
 async function publishPkt(pkt) {
+  if (!window.NostrTools) return null;
   const pub = getPub();
   const room = (pkt.rm || PUB_ROOM).toUpperCase();
   const full = Object.assign({
@@ -309,7 +308,7 @@ async function handleEv(ev) {
   let p; try { p = JSON.parse(jsonStr); } catch (_) { return; }
   const pk = (ev.pubkey || '').toLowerCase();
   const myPk = getPub().toLowerCase();
-  if (pk && pk !== myPk) {
+  if (pk && pk !== myPk && p.t !== 'TG_PING') {
     S.contacts[pk] = Object.assign(S.contacts[pk] || { pk, unr: 0 }, {
       c: p.c || 'СТАЛКЕР', f: p.f || 0, st: p.st || 0,
       lat: p.lat ?? S.contacts[pk]?.lat, lon: p.lon ?? S.contacts[pk]?.lon, seen: Date.now()
@@ -379,6 +378,7 @@ function setNetSub(i) {
   renderNet();
 }
 function toggleSat() {
+  if (!map) return;
   isSat = !isSat;
   if (isSat) { map.removeLayer(osmLayer); satLayer.addTo(map); }
   else { map.removeLayer(satLayer); osmLayer.addTo(map); }
@@ -398,7 +398,7 @@ async function submitPin() {
   const where = document.getElementById('pinWhere').value;
   const tt = document.getElementById('pinTitle').value.trim() || PIN_META[tp].t;
   const d = document.getElementById('pinDesc').value.trim();
-  const c = where === 'gps' && hasGps ? { lat: myLat, lng: myLon } : map.getCenter();
+  const c = (where === 'gps' && hasGps) || !map ? { lat: myLat, lng: myLon } : map.getCenter();
   const id = crypto.randomUUID();
   S.pins.unshift({ id, tp, tt, d, lat: c.lat, lon: c.lng, a: S.call });
   await publishPkt({ t: 'PIN', tt, m: d, lat: c.lat, lon: c.lng, ex: `${tp}|${id}` });
@@ -426,138 +426,10 @@ async function sendChat(withGps) {
     m: txt || 'Координаты маяка',
     lat: withGps ? myLat : undefined, lon: withGps ? myLon : undefined
   });
+  if (!pkt) return;
   S.msgs.push({
     id: pkt.id, time: new Date().toTimeString().slice(0, 5), c: S.call, pk: getPub(),
     f: S.fac, to: pkt.to, rm: pkt.rm, m: pkt.m, out: true, lat: pkt.lat, lon: pkt.lon
   });
   inp.value = ''; saveS(); renderNet();
 }
-
-function saveProfile() {
-  S.call = (document.getElementById('inCallsign').value.trim() || 'СТАЛКЕР').toUpperCase().slice(0, 18);
-  S.fac = +document.getElementById('inFaction').value;
-  S.st = +document.getElementById('inStatus').value;
-  saveS(); publishPkt({ t: 'PING', m: 'В эфире', lat: hasGps ? myLat : undefined, lon: hasGps ? myLon : undefined });
-  renderAll(); alert('Досье сохранено');
-}
-
-function exportKey() { prompt('Скопируйте ваш приватный ключ Nostr (64 hex):', S.priv); }
-function importKey() {
-  const k = (prompt('Вставьте приватный ключ (64 hex) из Android КПК:') || '').trim().toLowerCase();
-  if (/^[0-9a-f]{64}$/.test(k)) { S.priv = k; saveS(); connectRelays(); renderAll(); alert('Ключ импортирован!'); }
-}
-
-function renderHeader() {
-  const openCnt = Object.values(sockets).filter(w => w.readyState === 1).length;
-  document.getElementById('hdrCall').textContent = `[ ${S.call} ]`;
-  document.getElementById('hdrSub').textContent = `${FACTIONS[S.fac].title} • ${STATUSES[S.st]} • ${S.ru} RU`;
-  const btn = document.getElementById('btnNet');
-  btn.className = 'para ' + (openCnt > 0 ? 'grn' : '');
-  btn.innerHTML = `<span>${openCnt > 0 ? '🌐 СЕТЬ' : '🌐 ОФЛАЙН'}</span>`;
-  document.getElementById('ledNet').className = 'led ' + (openCnt > 0 ? 'on-g' : '');
-  document.getElementById('ledGps').className = 'led ' + (hasGps ? 'on-g' : 'on-y');
-}
-
-function renderMap() {
-  if (!map) return;
-  markers.forEach(m => map.removeLayer(m)); markers = [];
-  markers.push(L.circleMarker([myLat, myLon], { radius: 6, color: '#7FB069', fillOpacity: 0.9 }).addTo(map).bindPopup(`Я (${S.call})`));
-  Object.values(S.contacts).forEach(c => {
-    if (c.lat && c.lon) markers.push(L.circleMarker([c.lat, c.lon], { radius: 5, color: FACTIONS[c.f]?.col || '#fff' }).addTo(map).bindPopup(`${c.c} [${FACTIONS[c.f]?.title}]`));
-  });
-  S.pins.forEach(p => {
-    const pm = PIN_META[p.tp] || PIN_META.ANOMALY;
-    markers.push(L.circleMarker([p.lat, p.lon], { radius: 7, color: pm.c, fillOpacity: 0.75 }).addTo(map).bindPopup(`${pm.i} <b>${p.tt}</b><br>${p.d || ''}<br><small>Автор: ${p.a}</small>`));
-  });
-}
-
-function renderNet() {
-  const chips = document.getElementById('chChips');
-  const dmHdr = document.getElementById('dmHeader');
-  const list = document.getElementById('chatList');
-  document.getElementById('chatInBar').style.display = netSub === 0 ? 'flex' : 'none';
-  chips.style.display = netSub === 0 ? 'flex' : 'none';
-  dmHdr.innerHTML = ''; list.innerHTML = '';
-
-  if (netSub === 0) {
-    let h = `<div class="chip ${dmPeer==='ALL'&&activeRoom===PUB_ROOM?'act':''}" onclick="dmPeer='ALL';activeRoom='${PUB_ROOM}';renderNet()">📡 ${PUB_ROOM}</div>`;
-    S.channels.forEach(ch => {
-      h += `<div class="chip ${dmPeer==='ALL'&&activeRoom===ch.code?'act':''}" onclick="dmPeer='ALL';activeRoom='${ch.code}';renderNet()">🔒 ${ch.alias || ch.code}</div>`;
-    });
-    if (S.channels.length < 5) h += `<div class="chip" style="border-color:var(--green);color:var(--green)" onclick="document.getElementById('chModal').style.display='flex'">+ КАНАЛ</div>`;
-    Object.values(S.contacts).forEach(c => {
-      const unr = c.unr ? ` (+${c.unr})` : '';
-      h += `<div class="chip dm ${dmPeer===c.pk?'act':''}" onclick="dmPeer='${c.pk}';dmTitle='${c.c}';S.contacts['${c.pk}'].unr=0;saveS();renderNet()">💬 ${c.c}${unr}</div>`;
-    });
-    chips.innerHTML = h;
-    document.getElementById('chatInput').placeholder = dmPeer === 'ALL' ? `В канал (${activeRoom})...` : `Лично для ${dmTitle}...`;
-
-    const filtered = S.msgs.filter(m => dmPeer === 'ALL' ? (m.to === 'ALL' && m.rm === activeRoom) : ((m.out && m.to.toLowerCase() === dmPeer) || (!m.out && m.pk === dmPeer && m.to !== 'ALL')));
-    filtered.forEach(m => {
-      const col = FACTIONS[m.f]?.col || '#CFAF70';
-      const gps = m.lat && m.lon ? `<div style="color:var(--green);font-size:10px;margin-top:2px">📍 ${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</div>` : '';
-      list.innerHTML += `<div class="card ${m.out?'out':''}"><div class="c-head" style="color:${col}">${m.c} [${FACTIONS[m.f]?.title}] • ${m.time}</div><div class="c-body">${m.m}</div>${gps}</div>`;
-    });
-    list.scrollTop = list.scrollHeight;
-  } else if (netSub === 1) {
-    S.news.forEach(n => {
-      list.innerHTML += `<div class="card adm"><div class="c-head" style="color:var(--amber)">[${n.time}] ${n.a}: ${n.tt}</div><div class="c-body">${n.b}</div></div>`;
-    });
-  } else {
-    Object.values(S.contacts).forEach(c => {
-      const col = FACTIONS[c.f]?.col || '#DCE3DF';
-      list.innerHTML += `<div class="card"><div class="c-head" style="color:${col}">${c.c} [${FACTIONS[c.f]?.title}]</div><div class="c-body" style="font-size:11px;color:var(--muted)">${STATUSES[c.st] || ''}</div><div class="row" style="margin-top:5px"><div class="para grn" style="flex:1" onclick="dmPeer='${c.pk}';dmTitle='${c.c}';setNetSub(0)"><span>💬 ЛС</span></div><div class="para act" style="flex:1" onclick="sendRu('${c.pk}','${c.c}')"><span>💸 RU</span></div></div></div>`;
-    });
-  }
-}
-
-async function sendRu(pk, call) {
-  const amt = parseInt(prompt(`Перевод RU для ${call} (доступно ${S.ru}):`) || '0', 10);
-  if (amt > 0 && amt <= S.ru) {
-    S.ru -= amt; saveS(); renderAll();
-    await publishPkt({ t: 'TX', to: pk.toUpperCase(), tt: call, a: amt, m: 'Перевод из Telegram' });
-  }
-}
-
-function renderProfile() {
-  document.getElementById('inCallsign').value = S.call;
-  document.getElementById('inFaction').value = S.fac;
-  document.getElementById('inStatus').value = S.st;
-  document.getElementById('profStats').textContent = `Баланс: ${S.ru} RU`;
-  document.getElementById('profPub').textContent = `ID: ${getPub()}`;
-}
-
-function renderAll() { renderHeader(); renderMap(); renderNet(); renderProfile(); }
-
-loadDeps(() => {
-  const tg = window.Telegram?.WebApp;
-  if (tg) {
-    tg.ready(); tg.expand();
-    const u = tg.initDataUnsafe?.user;
-    if (u && S.call === 'СТАЛКЕР-TG') {
-      S.call = (u.username || u.first_name || 'СТАЛКЕР').toUpperCase().slice(0, 18);
-    }
-  }
-  if (!S.priv || S.priv.length !== 64) {
-    S.priv = window.NostrTools.generatePrivateKey();
-    saveS();
-  }
-  map = L.map('map', { zoomControl: false }).setView([myLat, myLon], 15);
-  osmLayer = L.tileLayer('https://{s}.tile.' + 'openstreetmap.org/{z}/{x}/{y}.png', { className: 'pda-tiles', maxZoom: 19 }).addTo(map);
-  satLayer = L.tileLayer('https://server.' + 'https://arcgisonline.com{z}/{y}/{x}', { maxZoom: 19 });
-  map.on('move', () => {
-    const c = map.getCenter();
-    document.getElementById('mapCoords').textContent = `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`;
-  });
-  if (navigator.geolocation) {
-    navigator.geolocation.watchPosition(pos => {
-      myLat = pos.coords.latitude; myLon = pos.coords.longitude; hasGps = true;
-      renderHeader(); renderMap();
-    });
-  }
-  renderAll();
-  connectRelays();
-});
-</script>
-</body>
-</html>
