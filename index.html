@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>КПК Сталкера • Терминал Зоны</title>
+<script src="https://telegram.org"></script>
+<link rel="stylesheet" href="https://unpkg.com"/>
+<script src="https://unpkg.com"></script>
+<script src="https://unpkg.com"></script>
+<style>
+:root{--bg:#121615;--panel:#181E1C;--border:#3C4844;--amber:#CFAF70;--green:#7FB069;--red:#C62828;--text:#DCE3DF;--muted:#86948E}
+*{box-sizing:border-box;margin:0;padding:0;font-family:'Courier New',Consolas,monospace;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column;overflow:hidden}
+header{background:var(--panel);padding:6px 10px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border)}
+.h-call{font-size:13px;font-weight:bold;color:var(--text)}
+.h-sub{font-size:10px;color:var(--muted)}
+.para{transform:skewX(-14deg);border:1px solid var(--border);background:#202825;color:var(--text);padding:5px 11px;font-size:10px;font-weight:bold;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.para>span{transform:skewX(14deg);display:inline-block}
+.para.act{background:var(--amber);color:#101413;border-color:var(--amber)}
+.para.grn{background:var(--green);color:#101413;border-color:var(--green)}
+.para.red{background:var(--red);color:#fff;border-color:#EF5350}
+.banner{background:#B71C1C;color:#fff;text-align:center;font-size:11px;font-weight:bold;padding:5px;display:none}
+.main-wrap{flex:1;display:flex;overflow:hidden}
+.led-bar{width:14px;background:#161B1A;display:flex;flex-direction:column;align-items:center;padding-top:14px;gap:8px;border-right:1px solid #222927}
+.led{width:6px;height:28px;border-radius:2px;background:#2B3632;border:1px solid var(--border)}
+.led.on-g{background:var(--green)}.led.on-y{background:var(--amber)}.led.on-r{background:var(--red)}
+.pages{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.page{display:none;flex:1;flex-direction:column;overflow:hidden;padding:6px}
+.page.active{display:flex}
+nav{background:#0E1211;padding:6px 8px;display:flex;gap:6px;border-top:1px solid var(--border)}
+nav .para{flex:1;padding:8px 4px;font-size:11px}
+#mapBox{flex:1;position:relative;border:1px solid var(--border);border-radius:5px;overflow:hidden}
+#map{width:100%;height:100%;background:#101413}
+.pda-tiles{filter:invert(100%) hue-rotate(180deg) brightness(88%) contrast(115%) sepia(25%)}
+.crosshair{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:var(--amber);font-size:22px;font-weight:bold;pointer-events:none;z-index:500;text-shadow:0 0 4px #000}
+.map-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:6px}
+.map-coords{font-size:10.5px;color:var(--amber);font-weight:bold}
+.map-btns{display:flex;gap:6px;margin-top:6px}
+.map-btns .para{flex:1;padding:7px}
+.chips{display:flex;gap:5px;overflow-x:auto;padding-bottom:5px;margin-bottom:4px;flex-shrink:0}
+.chip{background:var(--panel);border:1px solid var(--border);color:var(--text);padding:5px 9px;border-radius:4px;font-size:10.5px;white-space:nowrap;cursor:pointer}
+.chip.act{background:var(--amber);color:#101413;border-color:var(--amber);font-weight:bold}
+.chip.dm.act{background:var(--green);border-color:var(--green)}
+.scroll{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:5px;padding-right:2px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:5px;padding:7px 9px}
+.card.out{background:#1E3229;border-color:#3B5E4D}
+.card.adm{border-color:#6E5D3B}
+.c-head{font-size:10px;font-weight:bold;margin-bottom:2px}
+.c-body{font-size:12.5px;line-height:1.35;word-break:break-word}
+.in-bar{display:flex;gap:5px;margin-top:5px;background:var(--panel);border:1px solid var(--border);border-radius:5px;padding:4px}
+.in-bar input{flex:1;background:transparent;border:none;color:var(--text);font-size:13px;outline:none;padding:4px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.78);display:none;align-items:center;justify-content:center;z-index:1000;padding:16px}
+.modal-box{background:var(--panel);border:1px solid var(--amber);border-radius:6px;padding:14px;width:100%;max-width:360px;display:flex;flex-direction:column;gap:8px}
+.modal-box h3{color:var(--amber);font-size:13px}
+.modal-box input,.modal-box select{background:#121615;border:1px solid var(--border);color:var(--text);padding:7px;border-radius:4px;font-size:12px;width:100%}
+.row{display:flex;gap:6px;align-items:center}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="h-call" id="hdrCall">[ СТАЛКЕР ]</div>
+    <div class="h-sub" id="hdrSub">Одиночки • В сети • 1000 RU</div>
+  </div>
+  <div class="para grn" id="btnNet" onclick="toggleNet()"><span>🌐 СЕТЬ</span></div>
+</header>
+<div class="banner" id="emBanner">☢ ВНИМАНИЕ! ВЫБРОС!</div>
+
+<div class="main-wrap">
+  <div class="led-bar">
+    <div class="led" id="ledNet"></div>
+    <div class="led" id="ledGps"></div>
+    <div class="led" id="ledAlert"></div>
+  </div>
+  <div class="pages">
+    <div class="page active" id="pgMap">
+      <div class="map-top">
+        <span class="map-coords" id="mapCoords">55.0120, 36.4650</span>
+        <div class="row">
+          <div class="para" onclick="centerOnMe()"><span>◎ Я</span></div>
+          <div class="para" id="btnSat" onclick="toggleSat()"><span>🛰 СПУТНИК</span></div>
+        </div>
+      </div>
+      <div id="mapBox">
+        <div id="map"></div>
+        <div class="crosshair">+</div>
+      </div>
+      <div class="map-btns">
+        <div class="para grn" onclick="sendBeacon()"><span>📍 МАЯК В СЕТЬ</span></div>
+        <div class="para act" onclick="openPinModal()"><span>📌 МЕТКА НА КАРТУ</span></div>
+      </div>
+    </div>
+    <div class="page" id="pgNet">
+      <div class="row" style="margin-bottom:5px">
+        <div class="para act" id="sub0" style="flex:1" onclick="setNetSub(0)"><span>💬 ЧАТЫ</span></div>
+        <div class="para" id="sub1" style="flex:1" onclick="setNetSub(1)"><span>📰 СВОДКА</span></div>
+        <div class="para" id="sub2" style="flex:1" onclick="setNetSub(2)"><span>👥 КОНТАКТЫ</span></div>
+      </div>
+      <div class="chips" id="chChips"></div>
+      <div id="dmHeader" style="margin-bottom:4px"></div>
+      <div class="scroll" id="chatList"></div>
+      <div class="in-bar" id="chatInBar">
+        <div class="para" style="padding:5px 8px" onclick="sendChat(true)"><span>📍</span></div>
+        <input id="chatInput" placeholder="В канал (ZONE-PUBLIC)..." onkeydown="if(event.key==='Enter')sendChat(false)">
+        <div class="para act" style="padding:5px 11px" onclick="sendChat(false)"><span>➤</span></div>
+      </div>
+    </div>
+
+    <div class="page" id="pgProfile">
+      <div class="scroll">
+        <div class="card">
+          <div class="c-head" style="color:var(--amber)">ЛИЧНОЕ ДОСЬЕ СТАЛКЕРА</div>
+          <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
+            <input id="inCallsign" placeholder="Позывной">
+            <select id="inFaction">
+              <option value="0">Одиночки</option>
+              <option value="1">Долг</option>
+              <option value="2">Свобода</option>
+              <option value="3">Чистое Небо</option>
+              <option value="4">Учёные</option>
+              <option value="5">Наёмники</option>
+              <option value="6">Бандиты</option>
+              <option value="7">Монолит</option>
+            </select>
+            <select id="inStatus">
+              <option value="0">🟢 В сети</option>
+              <option value="1">🟠 В рейде</option>
+              <option value="2">🟡 На привале</option>
+              <option value="3">🔴 Ранен</option>
+              <option value="4">🆘 SOS (Тревога)</option>
+            </select>
+            <div class="para grn" style="padding:8px" onclick="saveProfile()"><span>СОХРАНИТЬ ДОСЬЕ</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="c-head" style="color:var(--amber)">СЧЁТ И КЛЮЧ ИДЕНТИФИКАЦИИ</div>
+          <div class="c-body" id="profStats" style="margin:4px 0">Баланс: 1000 RU</div>
+          <div style="font-size:10px;color:var(--muted);word-break:break-all;margin-bottom:6px" id="profPub">ID: ...</div>
+          <div class="row">
+            <div class="para" style="flex:1" onclick="exportKey()"><span>🔑 ЭКСПОРТ КЛЮЧА</span></div>
+            <div class="para" style="flex:1" onclick="importKey()"><span>📥 ИМПОРТ КЛЮЧА</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<nav>
+  <div class="para act" id="tab0" onclick="switchTab(0)"><span>🗺 КАРТА</span></div>
+  <div class="para" id="tab1" onclick="switchTab(1)"><span>📡 СЕТЬ</span></div>
+  <div class="para" id="tab2" onclick="switchTab(2)"><span>👤 ДОСЬЕ</span></div>
+</nav>
+
+<div class="modal" id="pinModal">
+  <div class="modal-box">
+    <h3>📌 Новая метка на карту</h3>
+    <select id="pinType">
+      <option value="ANOMALY">☢ Аномалия</option>
+      <option value="STASH">🎒 Тайник</option>
+      <option value="SHELTER">🛡 Укрытие от Выброса</option>
+      <option value="DANGER">⚠ Опасность / Мутанты</option>
+    </select>
+    <select id="pinWhere">
+      <option value="cross">По прицелу в центре карты (+)</option>
+      <option value="gps">По моим GPS-координатам</option>
+    </select>
+    <input id="pinTitle" placeholder="Название (напр. Электра у оврага)">
+    <input id="pinDesc" placeholder="Описание (необязательно)">
+    <div class="row">
+      <div class="para" style="flex:1" onclick="closeModal('pinModal')"><span>Отмена</span></div>
+      <div class="para act" style="flex:1" onclick="submitPin()"><span>Установить</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="chModal">
+  <div class="modal-box">
+    <h3>📡 Подключить закрытый канал (AES-256)</h3>
+    <input id="chCode" placeholder="Частота / Код (напр. DOLG-1)">
+    <input id="chAlias" placeholder="Название у себя (необязательно)">
+    <div class="row">
+      <div class="para" style="flex:1" onclick="closeModal('chModal')"><span>Отмена</span></div>
+      <div class="para grn" style="flex:1" onclick="submitChannel()"><span>Подключить</span></div>
+    </div>
+  </div>
+</div>
+<script>
+const CDN_LIBS = [
+  ['script', 'https://telegram.' + 'org/js/telegram-web-app.js'],
+  ['link', 'https://unpkg.' + 'com/leaflet@1.9.4/dist/leaflet.css'],
+  ['script', 'https://unpkg.' + 'com/leaflet@1.9.4/dist/leaflet.js'],
+  ['script', 'https://unpkg.' + 'com/nostr-tools@1.17.0/lib/nostr.bundle.js']
+];
+
+function loadDeps(cb) {
+  let left = CDN_LIBS.length;
+  CDN_LIBS.forEach(([tag, url]) => {
+    const el = document.createElement(tag);
+    if (tag === 'link') { el.rel = 'stylesheet'; el.href = url; }
+    else { el.src = url; el.async = false; }
+    el.onload = el.onerror = () => { if (--left === 0) cb(); };
+    document.head.appendChild(el);
+  });
+}
+
+const RELAYS = [
+  'wss://relay.' + 'nostr.band',
+  'wss://nos.' + 'lol',
+  'wss://relay.' + 'damus.io',
+  'wss://relay.' + 'primal.net'
+];
+const KIND = 4195, PUB_ROOM = 'ZONE-PUBLIC';
+const FACTIONS = [
+  {title:'Одиночки',col:'#B0BEC5'},{title:'Долг',col:'#EF5350'},
+  {title:'Свобода',col:'#8BC34A'},{title:'Чистое Небо',col:'#4FC3F7'},
+  {title:'Учёные',col:'#FFCA28'},{title:'Наёмники',col:'#5C6BC0'},
+  {title:'Бандиты',col:'#A1887F'},{title:'Монолит',col:'#CE93D8'}
+];
+const STATUSES = ['🟢 В сети','🟠 В рейде','🟡 На привале','🔴 Ранен','🆘 SOS'];
+const PIN_META = {
+  ANOMALY:{t:'Аномалия',i:'☢',c:'#FF7043'},STASH:{t:'Тайник',i:'🎒',c:'#7FB069'},
+  SHELTER:{t:'Укрытие',i:'🛡',c:'#4FC3F7'},DANGER:{t:'Опасность',i:'⚠',c:'#EF5350'},
+  BASE:{t:'Лагерь / База',i:'⛺',c:'#CFAF70'},QUEST:{t:'Задание',i:'🎯',c:'#FFA726'}
+};
+
+let S = JSON.parse(localStorage.getItem('zpda_web_v1') || 'null') || {
+  priv: '', call: 'СТАЛКЕР-TG', fac: 0, st: 0, ru: 1000,
+  channels: [], msgs: [], news: [], pins: [], contacts: {}
+};
+let sockets = {}, netOn = true, activeRoom = PUB_ROOM, dmPeer = 'ALL', dmTitle = '', netSub = 0;
+let myLat = 55.0120, myLon = 36.4650, hasGps = false, map, osmLayer, satLayer, isSat = false, markers = [];
+const seenIds = new Set();
+
+function saveS() {
+  S.msgs = S.msgs.slice(-180);
+  localStorage.setItem('zpda_web_v1', JSON.stringify(S));
+}
+
+async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function roomTag(room) {
+  const h = await sha256Hex('STALKER_PDA_ROOM:' + room);
+  return 'zpda_' + h.slice(0, 16);
+}
+
+async function roomKey(room) {
+  if (room === PUB_ROOM) return null;
+  const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('STALKER_PDA_AES:' + room));
+  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+
+async function encryptRoom(plain, room) {
+  const k = await roomKey(room);
+  if (!k) return plain;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const enc = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(plain)));
+  const out = new Uint8Array(12 + enc.length);
+  out.set(iv); out.set(enc, 12);
+  return 'ENC:' + btoa(String.fromCharCode(...out));
+}
+
+async function decryptRoom(cipherStr) {
+  if (!cipherStr.startsWith('ENC:')) return cipherStr;
+  const bin = atob(cipherStr.slice(4));
+  const all = Uint8Array.from(bin, c => c.charCodeAt(0));
+  if (all.length < 16) return null;
+  const iv = all.slice(0, 12), data = all.slice(12);
+  for (const ch of S.channels) {
+    try {
+      const k = await roomKey(ch.code);
+      const dec = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, k, data);
+      return new TextDecoder().decode(dec);
+    } catch (_) {}
+  }
+  return null;
+}
+
+function getPub() { return window.NostrTools.getPublicKey(S.priv); }
+
+async function publishPkt(pkt) {
+  const pub = getPub();
+  const room = (pkt.rm || PUB_ROOM).toUpperCase();
+  const full = Object.assign({
+    id: crypto.randomUUID().slice(0, 12), t: pkt.t || 'MSG', c: S.call, f: S.fac,
+    st: S.st, rk: 120, to: 'ALL', rm: room, tt: '', m: '', ex: '', a: 0, xp: 0, r: 40
+  }, pkt);
+  const content = await encryptRoom(JSON.stringify(full), room);
+  const tags = [['t', await roomTag(room)]];
+  if (room !== PUB_ROOM) tags.push(['t', await roomTag(PUB_ROOM)]);
+  const ev = { kind: KIND, pubkey: pub, created_at: Math.floor(Date.now() / 1000), tags, content };
+  ev.id = window.NostrTools.getEventHash(ev);
+  ev.sig = window.NostrTools.getSignature(ev, S.priv);
+  seenIds.add(ev.id);
+  const frame = JSON.stringify(['EVENT', ev]);
+  Object.values(sockets).forEach(ws => { if (ws.readyState === 1) ws.send(frame); });
+  return full;
+}
+
+async function handleEv(ev) {
+  if (!ev || !ev.id || seenIds.has(ev.id)) return;
+  seenIds.add(ev.id);
+  const jsonStr = await decryptRoom(ev.content || '');
+  if (!jsonStr) return;
+  let p; try { p = JSON.parse(jsonStr); } catch (_) { return; }
+  const pk = (ev.pubkey || '').toLowerCase();
+  const myPk = getPub().toLowerCase();
+  if (pk && pk !== myPk) {
+    S.contacts[pk] = Object.assign(S.contacts[pk] || { pk, unr: 0 }, {
+      c: p.c || 'СТАЛКЕР', f: p.f || 0, st: p.st || 0,
+      lat: p.lat ?? S.contacts[pk]?.lat, lon: p.lon ?? S.contacts[pk]?.lon, seen: Date.now()
+    });
+  }
+  const time = new Date().toTimeString().slice(0, 5);
+  if (p.t === 'MSG' || p.t === 'GPS' || p.t === 'VOICE') {
+    const toMe = p.to && p.to.toLowerCase() === myPk;
+    if (p.to === 'ALL' || toMe) {
+      if (toMe && pk !== myPk && S.contacts[pk]) S.contacts[pk].unr = (S.contacts[pk].unr || 0) + 1;
+      S.msgs.push({
+        id: p.id, time, c: p.c, pk, f: p.f || 0, to: toMe ? myPk : 'ALL',
+        rm: (p.rm || PUB_ROOM).toUpperCase(), m: p.t === 'VOICE' ? `🎙 Радиопередача (${p.a} сек)` : p.m,
+        out: pk === myPk, lat: p.lat, lon: p.lon
+      });
+    }
+  } else if (p.t === 'PIN') {
+    const [code, pid] = (p.ex || '').split('|');
+    if (p.lat && p.lon && !S.pins.some(x => x.id === pid)) {
+      S.pins.unshift({ id: pid || p.id, tp: code || 'ANOMALY', tt: p.tt, d: p.m, lat: p.lat, lon: p.lon, a: p.c });
+    }
+  } else if (p.t === 'PIN_DEL') {
+    S.pins = S.pins.filter(x => x.id !== p.ex);
+  } else if (p.t === 'NEWS') {
+    S.news.unshift({ time, a: p.c, tt: p.tt, b: p.m });
+  } else if (p.t === 'TX' && p.to && p.to.toLowerCase() === myPk) {
+    S.ru += (p.a || 0);
+    alert(`💸 Получено ${p.a} RU от ${p.c}: ${p.m}`);
+  } else if (p.t === 'EMISSION') {
+    const b = document.getElementById('emBanner');
+    b.style.display = 'block'; b.textContent = `☢ ${p.tt}: ${p.m}`;
+    setTimeout(() => b.style.display = 'none', 45000);
+  }
+  saveS(); renderAll();
+}
+
+async function connectRelays() {
+  Object.values(sockets).forEach(ws => { try { ws.close(); } catch (_) {} });
+  sockets = {};
+  if (!netOn) { renderHeader(); return; }
+  const tags = [await roomTag(PUB_ROOM)];
+  for (const ch of S.channels) tags.push(await roomTag(ch.code));
+  const sub = JSON.stringify(['REQ', 'zpda_web', { kinds: [KIND], '#t': tags, since: Math.floor(Date.now() / 1000) - 86400, limit: 150 }]);
+  RELAYS.forEach(url => {
+    const ws = new WebSocket(url);
+    sockets[url] = ws;
+    ws.onopen = () => { ws.send(sub); renderHeader(); };
+    ws.onclose = ws.onerror = () => renderHeader();
+    ws.onmessage = e => {
+      try { const a = JSON.parse(e.data); if (a[0] === 'EVENT' && a[2]) handleEv(a[2]); } catch (_) {}
+    };
+  });
+}
+
+function toggleNet() { netOn = !netOn; connectRelays(); }
+function switchTab(i) {
+  ['pgMap', 'pgNet', 'pgProfile'].forEach((id, idx) => {
+    document.getElementById(id).classList.toggle('active', idx === i);
+    document.getElementById('tab' + idx).classList.toggle('act', idx === i);
+  });
+  if (i === 0 && map) setTimeout(() => map.invalidateSize(), 80);
+  renderAll();
+}
+function setNetSub(i) {
+  netSub = i;
+  [0, 1, 2].forEach(idx => document.getElementById('sub' + idx).classList.toggle('act', idx === i));
+  renderNet();
+}
+function toggleSat() {
+  isSat = !isSat;
+  if (isSat) { map.removeLayer(osmLayer); satLayer.addTo(map); }
+  else { map.removeLayer(satLayer); osmLayer.addTo(map); }
+  document.getElementById('btnSat').classList.toggle('act', isSat);
+}
+function centerOnMe() { if (map) map.setView([myLat, myLon], 16); }
+function openPinModal() { document.getElementById('pinModal').style.display = 'flex'; }
+function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+
+async function sendBeacon() {
+  await publishPkt({ t: 'GPS', m: 'Координаты маяка', lat: myLat, lon: myLon });
+  alert('📍 Координаты отправлены в сеть');
+}
+
+async function submitPin() {
+  const tp = document.getElementById('pinType').value;
+  const where = document.getElementById('pinWhere').value;
+  const tt = document.getElementById('pinTitle').value.trim() || PIN_META[tp].t;
+  const d = document.getElementById('pinDesc').value.trim();
+  const c = where === 'gps' && hasGps ? { lat: myLat, lng: myLon } : map.getCenter();
+  const id = crypto.randomUUID();
+  S.pins.unshift({ id, tp, tt, d, lat: c.lat, lon: c.lng, a: S.call });
+  await publishPkt({ t: 'PIN', tt, m: d, lat: c.lat, lon: c.lng, ex: `${tp}|${id}` });
+  document.getElementById('pinTitle').value = ''; document.getElementById('pinDesc').value = '';
+  closeModal('pinModal'); saveS(); renderAll();
+}
+
+async function submitChannel() {
+  const code = document.getElementById('chCode').value.trim().toUpperCase().slice(0, 24);
+  const alias = document.getElementById('chAlias').value.trim().slice(0, 22);
+  if (!code || code === PUB_ROOM) return;
+  if (!S.channels.some(x => x.code === code) && S.channels.length < 5) S.channels.push({ code, alias });
+  activeRoom = code; dmPeer = 'ALL';
+  closeModal('chModal'); saveS(); connectRelays(); renderAll();
+}
+
+async function sendChat(withGps) {
+  const inp = document.getElementById('chatInput');
+  const txt = inp.value.trim();
+  if (!txt && !withGps) return;
+  const pkt = await publishPkt({
+    t: withGps && !txt ? 'GPS' : 'MSG',
+    to: dmPeer === 'ALL' ? 'ALL' : dmPeer.toUpperCase(),
+    rm: dmPeer === 'ALL' ? activeRoom : PUB_ROOM,
+    m: txt || 'Координаты маяка',
+    lat: withGps ? myLat : undefined, lon: withGps ? myLon : undefined
+  });
+  S.msgs.push({
+    id: pkt.id, time: new Date().toTimeString().slice(0, 5), c: S.call, pk: getPub(),
+    f: S.fac, to: pkt.to, rm: pkt.rm, m: pkt.m, out: true, lat: pkt.lat, lon: pkt.lon
+  });
+  inp.value = ''; saveS(); renderNet();
+}
+
+function saveProfile() {
+  S.call = (document.getElementById('inCallsign').value.trim() || 'СТАЛКЕР').toUpperCase().slice(0, 18);
+  S.fac = +document.getElementById('inFaction').value;
+  S.st = +document.getElementById('inStatus').value;
+  saveS(); publishPkt({ t: 'PING', m: 'В эфире', lat: hasGps ? myLat : undefined, lon: hasGps ? myLon : undefined });
+  renderAll(); alert('Досье сохранено');
+}
+
+function exportKey() { prompt('Скопируйте ваш приватный ключ Nostr (64 hex):', S.priv); }
+function importKey() {
+  const k = (prompt('Вставьте приватный ключ (64 hex) из Android КПК:') || '').trim().toLowerCase();
+  if (/^[0-9a-f]{64}$/.test(k)) { S.priv = k; saveS(); connectRelays(); renderAll(); alert('Ключ импортирован!'); }
+}
+
+function renderHeader() {
+  const openCnt = Object.values(sockets).filter(w => w.readyState === 1).length;
+  document.getElementById('hdrCall').textContent = `[ ${S.call} ]`;
+  document.getElementById('hdrSub').textContent = `${FACTIONS[S.fac].title} • ${STATUSES[S.st]} • ${S.ru} RU`;
+  const btn = document.getElementById('btnNet');
+  btn.className = 'para ' + (openCnt > 0 ? 'grn' : '');
+  btn.innerHTML = `<span>${openCnt > 0 ? '🌐 СЕТЬ' : '🌐 ОФЛАЙН'}</span>`;
+  document.getElementById('ledNet').className = 'led ' + (openCnt > 0 ? 'on-g' : '');
+  document.getElementById('ledGps').className = 'led ' + (hasGps ? 'on-g' : 'on-y');
+}
+
+function renderMap() {
+  if (!map) return;
+  markers.forEach(m => map.removeLayer(m)); markers = [];
+  markers.push(L.circleMarker([myLat, myLon], { radius: 6, color: '#7FB069', fillOpacity: 0.9 }).addTo(map).bindPopup(`Я (${S.call})`));
+  Object.values(S.contacts).forEach(c => {
+    if (c.lat && c.lon) markers.push(L.circleMarker([c.lat, c.lon], { radius: 5, color: FACTIONS[c.f]?.col || '#fff' }).addTo(map).bindPopup(`${c.c} [${FACTIONS[c.f]?.title}]`));
+  });
+  S.pins.forEach(p => {
+    const pm = PIN_META[p.tp] || PIN_META.ANOMALY;
+    markers.push(L.circleMarker([p.lat, p.lon], { radius: 7, color: pm.c, fillOpacity: 0.75 }).addTo(map).bindPopup(`${pm.i} <b>${p.tt}</b><br>${p.d || ''}<br><small>Автор: ${p.a}</small>`));
+  });
+}
+
+function renderNet() {
+  const chips = document.getElementById('chChips');
+  const dmHdr = document.getElementById('dmHeader');
+  const list = document.getElementById('chatList');
+  document.getElementById('chatInBar').style.display = netSub === 0 ? 'flex' : 'none';
+  chips.style.display = netSub === 0 ? 'flex' : 'none';
+  dmHdr.innerHTML = ''; list.innerHTML = '';
+
+  if (netSub === 0) {
+    let h = `<div class="chip ${dmPeer==='ALL'&&activeRoom===PUB_ROOM?'act':''}" onclick="dmPeer='ALL';activeRoom='${PUB_ROOM}';renderNet()">📡 ${PUB_ROOM}</div>`;
+    S.channels.forEach(ch => {
+      h += `<div class="chip ${dmPeer==='ALL'&&activeRoom===ch.code?'act':''}" onclick="dmPeer='ALL';activeRoom='${ch.code}';renderNet()">🔒 ${ch.alias || ch.code}</div>`;
+    });
+    if (S.channels.length < 5) h += `<div class="chip" style="border-color:var(--green);color:var(--green)" onclick="document.getElementById('chModal').style.display='flex'">+ КАНАЛ</div>`;
+    Object.values(S.contacts).forEach(c => {
+      const unr = c.unr ? ` (+${c.unr})` : '';
+      h += `<div class="chip dm ${dmPeer===c.pk?'act':''}" onclick="dmPeer='${c.pk}';dmTitle='${c.c}';S.contacts['${c.pk}'].unr=0;saveS();renderNet()">💬 ${c.c}${unr}</div>`;
+    });
+    chips.innerHTML = h;
+    document.getElementById('chatInput').placeholder = dmPeer === 'ALL' ? `В канал (${activeRoom})...` : `Лично для ${dmTitle}...`;
+
+    const filtered = S.msgs.filter(m => dmPeer === 'ALL' ? (m.to === 'ALL' && m.rm === activeRoom) : ((m.out && m.to.toLowerCase() === dmPeer) || (!m.out && m.pk === dmPeer && m.to !== 'ALL')));
+    filtered.forEach(m => {
+      const col = FACTIONS[m.f]?.col || '#CFAF70';
+      const gps = m.lat && m.lon ? `<div style="color:var(--green);font-size:10px;margin-top:2px">📍 ${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</div>` : '';
+      list.innerHTML += `<div class="card ${m.out?'out':''}"><div class="c-head" style="color:${col}">${m.c} [${FACTIONS[m.f]?.title}] • ${m.time}</div><div class="c-body">${m.m}</div>${gps}</div>`;
+    });
+    list.scrollTop = list.scrollHeight;
+  } else if (netSub === 1) {
+    S.news.forEach(n => {
+      list.innerHTML += `<div class="card adm"><div class="c-head" style="color:var(--amber)">[${n.time}] ${n.a}: ${n.tt}</div><div class="c-body">${n.b}</div></div>`;
+    });
+  } else {
+    Object.values(S.contacts).forEach(c => {
+      const col = FACTIONS[c.f]?.col || '#DCE3DF';
+      list.innerHTML += `<div class="card"><div class="c-head" style="color:${col}">${c.c} [${FACTIONS[c.f]?.title}]</div><div class="c-body" style="font-size:11px;color:var(--muted)">${STATUSES[c.st] || ''}</div><div class="row" style="margin-top:5px"><div class="para grn" style="flex:1" onclick="dmPeer='${c.pk}';dmTitle='${c.c}';setNetSub(0)"><span>💬 ЛС</span></div><div class="para act" style="flex:1" onclick="sendRu('${c.pk}','${c.c}')"><span>💸 RU</span></div></div></div>`;
+    });
+  }
+}
+
+async function sendRu(pk, call) {
+  const amt = parseInt(prompt(`Перевод RU для ${call} (доступно ${S.ru}):`) || '0', 10);
+  if (amt > 0 && amt <= S.ru) {
+    S.ru -= amt; saveS(); renderAll();
+    await publishPkt({ t: 'TX', to: pk.toUpperCase(), tt: call, a: amt, m: 'Перевод из Telegram' });
+  }
+}
+
+function renderProfile() {
+  document.getElementById('inCallsign').value = S.call;
+  document.getElementById('inFaction').value = S.fac;
+  document.getElementById('inStatus').value = S.st;
+  document.getElementById('profStats').textContent = `Баланс: ${S.ru} RU`;
+  document.getElementById('profPub').textContent = `ID: ${getPub()}`;
+}
+
+function renderAll() { renderHeader(); renderMap(); renderNet(); renderProfile(); }
+
+loadDeps(() => {
+  const tg = window.Telegram?.WebApp;
+  if (tg) {
+    tg.ready(); tg.expand();
+    const u = tg.initDataUnsafe?.user;
+    if (u && S.call === 'СТАЛКЕР-TG') {
+      S.call = (u.username || u.first_name || 'СТАЛКЕР').toUpperCase().slice(0, 18);
+    }
+  }
+  if (!S.priv || S.priv.length !== 64) {
+    S.priv = window.NostrTools.generatePrivateKey();
+    saveS();
+  }
+  map = L.map('map', { zoomControl: false }).setView([myLat, myLon], 15);
+  osmLayer = L.tileLayer('https://{s}.tile.' + 'openstreetmap.org/{z}/{x}/{y}.png', { className: 'pda-tiles', maxZoom: 19 }).addTo(map);
+  satLayer = L.tileLayer('https://server.' + 'https://arcgisonline.com{z}/{y}/{x}', { maxZoom: 19 });
+  map.on('move', () => {
+    const c = map.getCenter();
+    document.getElementById('mapCoords').textContent = `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`;
+  });
+  if (navigator.geolocation) {
+    navigator.geolocation.watchPosition(pos => {
+      myLat = pos.coords.latitude; myLon = pos.coords.longitude; hasGps = true;
+      renderHeader(); renderMap();
+    });
+  }
+  renderAll();
+  connectRelays();
+});
+</script>
+</body>
+</html>
