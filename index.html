@@ -11,7 +11,7 @@ body{background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direc
 header{background:var(--panel);padding:6px 10px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border)}
 .h-call{font-size:13px;font-weight:bold;color:var(--text)}
 .h-sub{font-size:10px;color:var(--muted)}
-.para{transform:skewX(-14deg);border:1px solid var(--border);background:#202825;color:var(--text);padding:5px 11px;font-size:10px;font-weight:bold;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.para{transform:skewX(-14deg);border:1px solid var(--border);background:#202825;color:var(--text);padding:5px 10px;font-size:10px;font-weight:bold;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 .para>span{transform:skewX(14deg);display:inline-block}
 .para.act{background:var(--amber);color:#101413;border-color:var(--amber)}
 .para.grn{background:var(--green);color:#101413;border-color:var(--green)}
@@ -24,8 +24,8 @@ header{background:var(--panel);padding:6px 10px;display:flex;align-items:center;
 .pages{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative}
 .page{display:none;flex:1;flex-direction:column;overflow:hidden;padding:6px}
 .page.active{display:flex}
-nav{background:#0E1211;padding:6px 8px;display:flex;gap:6px;border-top:1px solid var(--border)}
-nav .para{flex:1;padding:8px 4px;font-size:11px}
+nav{background:#0E1211;padding:6px 6px;display:flex;gap:5px;border-top:1px solid var(--border)}
+nav .para{flex:1;padding:8px 2px;font-size:10.5px}
 #mapBox{flex:1;position:relative;border:1px solid var(--border);border-radius:5px;overflow:hidden;background:#101413;touch-action:none}
 #mapCanvas{width:100%;height:100%;display:block}
 .crosshair{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:var(--amber);font-size:22px;font-weight:bold;pointer-events:none;z-index:10;text-shadow:0 0 4px #000}
@@ -44,7 +44,7 @@ nav .para{flex:1;padding:8px 4px;font-size:11px}
 .card{background:var(--panel);border:1px solid var(--border);border-radius:5px;padding:7px 9px}
 .card.out{background:#1E3229;border-color:#3B5E4D}
 .card.adm{border-color:#6E5D3B}
-.c-head{font-size:10px;font-weight:bold;margin-bottom:2px}
+.c-head{font-size:10.5px;font-weight:bold;margin-bottom:2px}
 .c-body{font-size:12.5px;line-height:1.35;word-break:break-word}
 .in-bar{display:flex;gap:5px;margin-top:5px;background:var(--panel);border:1px solid var(--border);border-radius:5px;padding:4px}
 .in-bar input{flex:1;background:transparent;border:none;color:var(--text);font-size:13px;outline:none;padding:4px}
@@ -61,7 +61,7 @@ nav .para{flex:1;padding:8px 4px;font-size:11px}
     <div class="h-call" id="hdrCall">[ СТАЛКЕР ]</div>
     <div class="h-sub" id="hdrSub">Одиночки • В сети • 1000 RU</div>
   </div>
-  <div class="para grn" id="btnNet" onclick="toggleNet()"><span>🌐 СЕТЬ</span></div>
+  <div class="para grn" id="btnNet" onclick="connectRelays()"><span>🟡 ПОИСК</span></div>
 </header>
 <div class="banner" id="emBanner">☢ ВНИМАНИЕ! ВЫБРОС!</div>
 
@@ -108,6 +108,10 @@ nav .para{flex:1;padding:8px 4px;font-size:11px}
       </div>
     </div>
 
+    <div class="page" id="pgQuests">
+      <div style="color:var(--amber);font-weight:bold;font-size:12px;margin-bottom:6px">📋 КОНТРАКТЫ И ЗАДАНИЯ ЗОНЫ</div>
+      <div class="scroll" id="questList"></div>
+    </div>
     <div class="page" id="pgProfile">
       <div class="scroll">
         <div class="card">
@@ -150,7 +154,8 @@ nav .para{flex:1;padding:8px 4px;font-size:11px}
 <nav>
   <div class="para act" id="tab0" onclick="switchTab(0)"><span>🗺 КАРТА</span></div>
   <div class="para" id="tab1" onclick="switchTab(1)"><span>📡 СЕТЬ</span></div>
-  <div class="para" id="tab2" onclick="switchTab(2)"><span>👤 ДОСЬЕ</span></div>
+  <div class="para" id="tab2" onclick="switchTab(2)"><span>📋 ЗАДАЧИ</span></div>
+  <div class="para" id="tab3" onclick="switchTab(3)"><span>👤 ДОСЬЕ</span></div>
 </nav>
 
 <div class="modal" id="pinModal">
@@ -166,7 +171,7 @@ nav .para{flex:1;padding:8px 4px;font-size:11px}
       <option value="cross">По прицелу в центре карты (+)</option>
       <option value="gps">По моим GPS-координатам</option>
     </select>
-        <input id="pinTitle" placeholder="Название (напр. Электра у оврага)">
+    <input id="pinTitle" placeholder="Название (напр. Электра у оврага)">
     <input id="pinDesc" placeholder="Описание (необязательно)">
     <div class="row">
       <div class="para" style="flex:1" onclick="closeModal('pinModal')"><span>Отмена</span></div>
@@ -227,14 +232,14 @@ const PIN_META = {
 
 let S = JSON.parse(localStorage.getItem('zpda_web_v1') || 'null') || {
   priv: '', call: 'СТАЛКЕР-TG', fac: 0, st: 0, ru: 1000,
-  channels: [], msgs: [], news: [], pins: [], contacts: {}
+  channels: [], msgs: [], news: [], pins: [], quests: [], contacts: {}, pendingTx: []
 };
-let sockets = {}, netOn = true, activeRoom = PUB_ROOM, dmPeer = 'ALL', dmTitle = '', netSub = 0;
+S.quests = S.quests || []; S.pendingTx = S.pendingTx || [];
+let sockets = {}, activeRoom = PUB_ROOM, dmPeer = 'ALL', dmTitle = '', netSub = 0;
 let myLat = 55.0120, myLon = 36.4650, hasGps = false;
 let mapLat = 55.0120, mapLon = 36.4650, mapZoom = 14;
 const tileCache = new Map(), hitMarkers = [], seenIds = new Set();
-
-function saveS() {
+  function saveS() {
   S.msgs = S.msgs.slice(-180);
   localStorage.setItem('zpda_web_v1', JSON.stringify(S));
 }
@@ -262,13 +267,16 @@ async function encryptRoom(plain, room) {
   const enc = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(plain)));
   const out = new Uint8Array(12 + enc.length);
   out.set(iv); out.set(enc, 12);
-  return 'ENC:' + btoa(String.fromCharCode(...out));
+  let bin = '';
+  for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
+  return 'ENC:' + btoa(bin);
 }
 
 async function decryptRoom(cipherStr) {
   if (!cipherStr.startsWith('ENC:')) return cipherStr;
   const bin = atob(cipherStr.slice(4));
-  const all = Uint8Array.from(bin, c => c.charCodeAt(0));
+  const all = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) all[i] = bin.charCodeAt(i);
   if (all.length < 16) return null;
   const iv = all.slice(0, 12), data = all.slice(12);
   for (const ch of S.channels) {
@@ -302,6 +310,7 @@ async function publishPkt(pkt) {
   Object.values(sockets).forEach(ws => { if (ws.readyState === 1) ws.send(frame); });
   return full;
 }
+
 async function handleEv(ev) {
   if (!ev || !ev.id || seenIds.has(ev.id)) return;
   seenIds.add(ev.id);
@@ -310,20 +319,24 @@ async function handleEv(ev) {
   let p; try { p = JSON.parse(jsonStr); } catch (_) { return; }
   const pk = (ev.pubkey || '').toLowerCase();
   const myPk = getPub().toLowerCase();
+  const myCallUp = (S.call || '').trim().toUpperCase();
   if (pk && pk !== myPk && p.t !== 'TG_PING') {
     S.contacts[pk] = Object.assign(S.contacts[pk] || { pk, unr: 0 }, {
       c: p.c || 'СТАЛКЕР', f: p.f || 0, st: p.st || 0,
       lat: p.lat ?? S.contacts[pk]?.lat, lon: p.lon ?? S.contacts[pk]?.lon, seen: Date.now()
     });
   }
-  const time = new Date().toTimeString().slice(0, 5);
+  const time = new Date(ev.created_at ? ev.created_at * 1000 : Date.now()).toTimeString().slice(0, 5);
+  const toRaw = (p.to || 'ALL').trim();
+  const toMe = (toRaw.toLowerCase() === myPk) || (myCallUp && toRaw.toUpperCase() === myCallUp);
   if (p.t === 'MSG' || p.t === 'GPS' || p.t === 'VOICE') {
-    const toMe = p.to && p.to.toLowerCase() === myPk;
-    if (p.to === 'ALL' || toMe) {
+    if (toRaw.toUpperCase() === 'ALL' || toMe) {
+      if (S.msgs.some(x => x.id === p.id)) return;
       if (toMe && pk !== myPk && S.contacts[pk]) S.contacts[pk].unr = (S.contacts[pk].unr || 0) + 1;
       S.msgs.push({
         id: p.id, time, c: p.c, pk, f: p.f || 0, to: toMe ? myPk : 'ALL',
-        rm: (p.rm || PUB_ROOM).toUpperCase(), m: p.t === 'VOICE' ? `🎙 Радиопередача (${p.a} сек)` : p.m,
+        rm: (p.rm || PUB_ROOM).toUpperCase(),
+        m: p.t === 'VOICE' ? `🎙 Радиопередача (${p.a} сек)` : p.m,
         out: pk === myPk, lat: p.lat, lon: p.lon
       });
     }
@@ -334,40 +347,73 @@ async function handleEv(ev) {
     }
   } else if (p.t === 'PIN_DEL') {
     S.pins = S.pins.filter(x => x.id !== p.ex);
+  } else if (p.t === 'QUEST') {
+    const [qid, code, multi, exp] = (p.ex || '').split('|');
+    if (qid && !S.quests.some(x => x.id === qid)) {
+      S.quests.unshift({
+        id: qid, tt: p.tt, d: p.m, c: p.c, ipk: pk, lat: p.lat, lon: p.lon,
+        code: code || '', ru: p.a || 0, xp: p.xp || 100, multi: multi === '1', exp: +(exp || 0), st: 0
+      });
+    }
+  } else if (p.t === 'QUEST_TAKE') {
+    const q = S.quests.find(x => x.id === p.ex);
+    if (q && !q.multi && q.st === 0 && pk !== myPk) q.st = 3;
+  } else if (p.t === 'QUEST_APPROVED' && toMe) {
+    const q = S.quests.find(x => x.id === p.ex);
+    if (q && q.st !== 2) { q.st = 2; S.ru += q.ru; alert(`✅ Задание принято: ${q.tt} (+${q.ru} RU)`); }
+  } else if (p.t === 'QUEST_CANCEL') {
+    const q = S.quests.find(x => x.id === p.ex);
+    if (q) q.st = 3;
   } else if (p.t === 'NEWS') {
     S.news.unshift({ time, a: p.c, tt: p.tt, b: p.m });
-  } else if (p.t === 'TX' && p.to && p.to.toLowerCase() === myPk) {
-    S.ru += (p.a || 0);
-    alert(`💸 Получено ${p.a} RU от ${p.c}: ${p.m}`);
+  } else if (p.t === 'TX' && toMe && (p.a || 0) > 0) {
+    publishPkt({ t: 'TX_ACK', to: pk.toUpperCase(), ex: p.id });
+    if (!seenIds.has('tx_' + p.id)) {
+      seenIds.add('tx_' + p.id); S.ru += p.a;
+      alert(`💸 Получено ${p.a} RU от ${p.c}: ${p.m}`);
+    }
+  } else if (p.t === 'TX_ACK' && toMe && p.ex) {
+    const idx = S.pendingTx.findIndex(x => x.id === p.ex);
+    if (idx >= 0) {
+      const done = S.pendingTx.splice(idx, 1)[0];
+      alert(`✅ Перевод ${done.amt} RU доставлен для ${done.to}!`);
+    }
   } else if (p.t === 'EMISSION') {
-    const b = document.getElementById('emBanner');
-    b.style.display = 'block'; b.textContent = `☢ ${p.tt}: ${p.m}`;
-    setTimeout(() => b.style.display = 'none', 45000);
+    if (Date.now() - (p.ts || ev.created_at * 1000 || Date.now()) < 120000) {
+      const b = document.getElementById('emBanner');
+      b.style.display = 'block'; b.textContent = `☢ ${p.tt}: ${p.m}`;
+      setTimeout(() => b.style.display = 'none', 45000);
+    }
   }
   saveS(); renderAll();
 }
-
 async function connectRelays() {
   Object.values(sockets).forEach(ws => { try { ws.close(); } catch (_) {} });
   sockets = {};
-  if (!netOn) { renderHeader(); return; }
+  renderHeader();
   const tags = [await roomTag(PUB_ROOM)];
   for (const ch of S.channels) tags.push(await roomTag(ch.code));
-  const sub = JSON.stringify(['REQ', 'zpda_web', { kinds: [KIND], '#t': tags, limit: 150 }]);
+  const since = Math.floor(Date.now() / 1000) - 86400;
+  const sub = JSON.stringify(['REQ', 'zpda_web', { kinds: [KIND], '#t': tags, since, limit: 200 }]);
   RELAYS.forEach(url => {
-    const ws = new WebSocket(url);
-    sockets[url] = ws;
-    ws.onopen = () => { ws.send(sub); renderHeader(); };
-    ws.onclose = ws.onerror = () => renderHeader();
-    ws.onmessage = e => {
-      try { const a = JSON.parse(e.data); if (a[0] === 'EVENT' && a[2]) handleEv(a[2]); } catch (_) {}
+    const openWs = () => {
+      const ws = new WebSocket(url);
+      sockets[url] = ws;
+      ws.onopen = () => { ws.send(sub); renderHeader(); };
+      ws.onclose = ws.onerror = () => {
+        renderHeader();
+        setTimeout(openWs, 4000);
+      };
+      ws.onmessage = e => {
+        try { const a = JSON.parse(e.data); if (a[0] === 'EVENT' && a[2]) handleEv(a[2]); } catch (_) {}
+      };
     };
+    openWs();
   });
 }
 
-function toggleNet() { netOn = !netOn; connectRelays(); }
 function switchTab(i) {
-  ['pgMap', 'pgNet', 'pgProfile'].forEach((id, idx) => {
+  ['pgMap', 'pgNet', 'pgQuests', 'pgProfile'].forEach((id, idx) => {
     document.getElementById(id).classList.toggle('active', idx === i);
     document.getElementById('tab' + idx).classList.toggle('act', idx === i);
   });
@@ -415,19 +461,81 @@ async function sendChat(withGps) {
   const inp = document.getElementById('chatInput');
   const txt = inp.value.trim();
   if (!txt && !withGps) return;
+  const isDm = dmPeer !== 'ALL';
+  const targetTo = isDm ? dmPeer.toUpperCase() : 'ALL';
+  const targetRoom = isDm ? PUB_ROOM : activeRoom;
   const pkt = await publishPkt({
     t: withGps && !txt ? 'GPS' : 'MSG',
-    to: dmPeer === 'ALL' ? 'ALL' : dmPeer.toUpperCase(),
-    rm: dmPeer === 'ALL' ? activeRoom : PUB_ROOM,
+    to: targetTo,
+    rm: targetRoom,
     m: txt || 'Координаты маяка',
-    lat: withGps ? myLat : undefined, lon: withGps ? myLon : undefined
+    lat: withGps ? myLat : undefined,
+    lon: withGps ? myLon : undefined
   });
   if (!pkt) return;
   S.msgs.push({
-    id: pkt.id, time: new Date().toTimeString().slice(0, 5), c: S.call, pk: getPub(),
-    f: S.fac, to: pkt.to, rm: pkt.rm, m: pkt.m, out: true, lat: pkt.lat, lon: pkt.lon
+    id: pkt.id, time: new Date().toTimeString().slice(0, 5), c: S.call, pk: getPub().toLowerCase(),
+    f: S.fac, to: isDm ? dmPeer.toLowerCase() : 'ALL', rm: targetRoom, m: pkt.m,
+    out: true, lat: pkt.lat, lon: pkt.lon
   });
   inp.value = ''; saveS(); renderNet();
+}
+
+async function sendTransferRu() {
+  if (dmPeer === 'ALL') return;
+  const amt = parseInt(prompt(`Перевод для ${dmTitle} (доступно: ${S.ru} RU):`, '100') || '0', 10);
+  if (!amt || amt <= 0) return;
+  if (amt > S.ru) { alert('Недостаточно RU на счёте!'); return; }
+  const reason = prompt('Комментарий к переводу:', 'Перевод RU') || 'Перевод RU';
+  const pkt = await publishPkt({ t: 'TX', to: dmPeer.toUpperCase(), tt: dmTitle, m: reason, a: amt });
+  if (!pkt) return;
+  S.ru -= amt;
+  S.pendingTx.push({ id: pkt.id, to: dmTitle, amt, ts: Date.now() });
+  S.msgs.push({
+    id: pkt.id, time: new Date().toTimeString().slice(0, 5), c: S.call, pk: getPub().toLowerCase(),
+    f: S.fac, to: dmPeer.toLowerCase(), rm: PUB_ROOM,
+    m: `💸 Перевод ${amt} RU (${reason}) — ⏳ ожидание доставки...`, out: true
+  });
+  saveS(); renderAll();
+}
+
+setInterval(() => {
+  if (!S.pendingTx.length) return;
+  const now = Date.now();
+  let changed = false;
+  S.pendingTx = S.pendingTx.filter(tx => {
+    if (now - tx.ts >= 180000) {
+      S.ru += tx.amt;
+      alert(`↩ Автовозврат ${tx.amt} RU: ${tx.to} не подтвердил получение за 3 мин`);
+      changed = true; return false;
+    }
+    return true;
+  });
+  if (changed) { saveS(); renderAll(); }
+}, 5000);
+
+async function acceptQuest(id) {
+  const q = S.quests.find(x => x.id === id);
+  if (!q || q.st !== 0) return;
+  q.st = 1;
+  await publishPkt({ t: 'QUEST_TAKE', to: q.ipk.toUpperCase(), tt: q.tt, ex: q.id });
+  saveS(); renderQuests();
+}
+
+async function submitQuest(id) {
+  const q = S.quests.find(x => x.id === id);
+  if (!q || q.st !== 1) return;
+  if (q.code) {
+    const c = (prompt('Введите секретный код задания:') || '').trim().toUpperCase();
+    if (c !== q.code.toUpperCase()) { alert('Неверный код!'); return; }
+    q.st = 2; S.ru += q.ru;
+    await publishPkt({ t: 'QUEST_DONE', to: q.ipk.toUpperCase(), tt: q.tt, m: 'Сдано по коду', ex: q.id, a: q.ru });
+    alert(`✅ Задание выполнено! Получено ${q.ru} RU`);
+  } else {
+    await publishPkt({ t: 'QUEST_REVIEW', to: q.ipk.toUpperCase(), tt: q.tt, ex: q.id, a: q.ru, xp: q.xp });
+    alert(`Запрос на приёмку отправлен заказчику (${q.c})`);
+  }
+  saveS(); renderAll();
 }
 
 function saveProfile() {
@@ -450,23 +558,19 @@ function renderHeader() {
   document.getElementById('hdrSub').textContent = `${FACTIONS[S.fac].title} • ${STATUSES[S.st]} • ${S.ru} RU`;
   const btn = document.getElementById('btnNet');
   btn.className = 'para ' + (openCnt > 0 ? 'grn' : '');
-  btn.innerHTML = `<span>${openCnt > 0 ? '🌐 СЕТЬ' : '🌐 ОФЛАЙН'}</span>`;
-  document.getElementById('ledNet').className = 'led ' + (openCnt > 0 ? 'on-g' : '');
+  btn.innerHTML = `<span>${openCnt > 0 ? `🌐 ${openCnt}/${RELAYS.length}` : '🟡 ПОИСК'}</span>`;
+  document.getElementById('ledNet').className = 'led ' + (openCnt > 0 ? 'on-g' : 'on-y');
   document.getElementById('ledGps').className = 'led ' + (hasGps ? 'on-g' : 'on-y');
 }
 
 function latLonToWorld(lat, lon, z) {
   const n = Math.pow(2, z), rad = lat * Math.PI / 180;
-  return {
-    x: ((lon + 180) / 360) * n * 256,
-    y: ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n * 256
-  };
+  return { x: ((lon + 180) / 360) * n * 256, y: ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n * 256 };
 }
 
 function worldToLatLon(wx, wy, z) {
   const n = Math.pow(2, z), lon = (wx / (n * 256)) * 360 - 180;
-  const latRad = Math.atan(Math.sinh(Math.PI * (1 - 2 * wy / (n * 256))));
-  return { lat: latRad * 180 / Math.PI, lon };
+  return { lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * wy / (n * 256)))) * 180 / Math.PI, lon };
 }
 
 function getTileImg(z, x, y) {
@@ -488,8 +592,7 @@ function renderMap() {
   if (!w || !h) return;
   if (cvs.width !== w || cvs.height !== h) { cvs.width = w; cvs.height = h; }
   const ctx = cvs.getContext('2d');
-  ctx.fillStyle = '#101413';
-  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#101413'; ctx.fillRect(0, 0, w, h);
 
   document.getElementById('mapCoords').textContent = `${mapLat.toFixed(5)}, ${mapLon.toFixed(5)}`;
   const cWorld = latLonToWorld(mapLat, mapLon, mapZoom);
@@ -505,9 +608,7 @@ function renderMap() {
       if (ty < 0 || ty >= maxT) continue;
       const wx = ((tx % maxT) + maxT) % maxT;
       const img = getTileImg(mapZoom, wx, ty);
-      if (img.complete && img.naturalWidth > 0) {
-        ctx.drawImage(img, Math.round(tx * 256 - leftW), Math.round(ty * 256 - topW), 256, 256);
-      }
+      if (img.complete && img.naturalWidth > 0) ctx.drawImage(img, Math.round(tx * 256 - leftW), Math.round(ty * 256 - topW), 256, 256);
     }
   }
   ctx.restore();
@@ -524,14 +625,13 @@ function renderMap() {
     ctx.fillText(label, sx + 9, sy + 4);
     hitMarkers.push({ sx, sy, label, sub });
   };
-
   drawDot(myLat, myLon, '#7FB069', S.call, 'Ваша позиция');
   Object.values(S.contacts).filter(c => c.c !== 'BRIDGE' && c.lat && c.lon).forEach(c => {
     drawDot(c.lat, c.lon, FACTIONS[c.f]?.col || '#DCE3DF', c.c, FACTIONS[c.f]?.title || '');
   });
   S.pins.forEach(p => {
     const pm = PIN_META[p.tp] || PIN_META.ANOMALY;
-drawDot(p.lat, p.lon, pm.c, `${pm.i} ${p.tt}`, `${p.d || pm.t} (Автор: ${p.a})`);
+    drawDot(p.lat, p.lon, pm.c, `${pm.i} ${p.tt}`, `${p.d || pm.t} (Автор: ${p.a})`);
   });
 }
 
@@ -575,6 +675,12 @@ function renderNet() {
   dmHdr.innerHTML = ''; list.innerHTML = '';
 
   if (netSub === 0) {
+    if (dmPeer !== 'ALL') {
+      dmHdr.innerHTML = `<div class="card" style="display:flex;justify-content:space-between;align-items:center;border-color:var(--green);background:#1D2A24">
+        <span style="color:var(--green);font-weight:bold;font-size:11px">🔒 ЛС: ${dmTitle}</span>
+        <div class="para act" onclick="sendTransferRu()"><span>💸 ПЕРЕВЕСТИ RU</span></div>
+      </div>`;
+    }
     let h = `<div class="chip ${dmPeer==='ALL'&&activeRoom===PUB_ROOM?'act':''}" onclick="dmPeer='ALL';activeRoom='${PUB_ROOM}';renderNet()">📡 ${PUB_ROOM}</div>`;
     S.channels.forEach(ch => {
       h += `<div class="chip ${dmPeer==='ALL'&&activeRoom===ch.code?'act':''}" onclick="dmPeer='ALL';activeRoom='${ch.code}';renderNet()">🔒 ${ch.alias || ch.code}</div>`;
@@ -606,6 +712,23 @@ function renderNet() {
   }
 }
 
+function renderQuests() {
+  const list = document.getElementById('questList');
+  list.innerHTML = '';
+  if (!S.quests.length) {
+    list.innerHTML = `<div style="color:var(--muted);padding:16px;font-size:12px">Активных контрактов пока нет.</div>`;
+    return;
+  }
+  const stNames = ['ДОСТУПНО', 'В РАБОТЕ', 'ВЫПОЛНЕНО', 'ПРОВАЛЕНО'];
+  S.quests.forEach(q => {
+    let btns = '';
+    if (q.st === 0) btns += `<div class="para act" onclick="acceptQuest('${q.id}')"><span>ПРИНЯТЬ</span></div>`;
+    if (q.st === 1) btns += `<div class="para grn" onclick="submitQuest('${q.id}')"><span>✅ СДАТЬ</span></div>`;
+    if (q.lat && q.lon) btns += `<div class="para" onclick="mapLat=${q.lat};mapLon=${q.lon};mapZoom=16;switchTab(0)"><span>🎯 КАРТА</span></div>`;
+    list.innerHTML += `<div class="card"><div class="c-head" style="color:var(--amber)">${q.tt} [${stNames[q.st]||'ДОСТУПНО'}]</div><div style="color:var(--green);font-size:10px;margin-bottom:3px">Заказчик: ${q.c} • ${q.ru} RU (+${q.xp} XP)</div><div class="c-body">${q.d || ''}</div>${btns ? `<div class="row" style="margin-top:6px">${btns}</div>` : ''}</div>`;
+  });
+}
+
 function renderProfile() {
   document.getElementById('inCallsign').value = S.call;
   document.getElementById('inFaction').value = S.fac;
@@ -614,7 +737,7 @@ function renderProfile() {
   document.getElementById('profPub').textContent = `ID: ${getPub()}`;
 }
 
-function renderAll() { renderHeader(); renderMap(); renderNet(); renderProfile(); }
+function renderAll() { renderHeader(); renderMap(); renderNet(); renderQuests(); renderProfile(); }
 
 loadDeps(() => {
   if (!S.priv && window.NostrTools) { S.priv = window.NostrTools.generatePrivateKey(); saveS(); }
@@ -637,3 +760,4 @@ loadDeps(() => {
 </script>
 </body>
 </html>
+
