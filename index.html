@@ -112,6 +112,10 @@ nav .para{flex:1;padding:8px 2px;font-size:10.5px}
       <div style="color:var(--amber);font-weight:bold;font-size:12px;margin-bottom:6px">📋 КОНТРАКТЫ И ЗАДАНИЯ ЗОНЫ</div>
       <div class="scroll" id="questList"></div>
     </div>
+    <div class="page" id="pgWiki">
+      <div class="chips" id="wikiChips"></div>
+      <div class="scroll" id="wikiList"></div>
+    </div>
     <div class="page" id="pgProfile">
       <div class="scroll">
         <div class="card">
@@ -155,7 +159,8 @@ nav .para{flex:1;padding:8px 2px;font-size:10.5px}
   <div class="para act" id="tab0" onclick="switchTab(0)"><span>🗺 КАРТА</span></div>
   <div class="para" id="tab1" onclick="switchTab(1)"><span>📡 СЕТЬ</span></div>
   <div class="para" id="tab2" onclick="switchTab(2)"><span>📋 ЗАДАЧИ</span></div>
-  <div class="para" id="tab3" onclick="switchTab(3)"><span>👤 ДОСЬЕ</span></div>
+  <div class="para" id="tab3" onclick="switchTab(3)"><span>📖 ВИКИ</span></div>
+  <div class="para" id="tab4" onclick="switchTab(4)"><span>👤 ДОСЬЕ</span></div>
 </nav>
 
 <div class="modal" id="pinModal">
@@ -234,7 +239,8 @@ let S = JSON.parse(localStorage.getItem('zpda_web_v1') || 'null') || {
   priv: '', call: 'СТАЛКЕР-TG', fac: 0, st: 0, ru: 1000,
   channels: [], msgs: [], news: [], pins: [], quests: [], contacts: {}, pendingTx: []
 };
-S.quests = S.quests || []; S.pendingTx = S.pendingTx || [];
+S.quests = S.quests || []; S.pendingTx = S.pendingTx || []; S.wiki = S.wiki || [];
+let wikiCat = 'ВСЕ';
 let sockets = {}, activeRoom = PUB_ROOM, dmPeer = 'ALL', dmTitle = '', netSub = 0;
 let myLat = 55.0120, myLon = 36.4650, hasGps = false;
 let mapLat = 55.0120, mapLon = 36.4650, mapZoom = 14;
@@ -401,6 +407,10 @@ async function handleEv(ev) {
       const done = S.pendingTx.splice(idx, 1)[0];
       alert(`✅ Перевод ${done.amt} RU доставлен для ${done.to}!`);
     }
+  } else if (tp === 'WIKI' && p.tt) {
+    if (!S.wiki.some(w => w.title === p.tt)) {
+      S.wiki.unshift({ cat: (p.ex || 'ИНФО').toUpperCase(), title: p.tt, danger: 'ИНФО', body: p.m });
+    }
   } else if (tp === 'EMISSION') {
     if (Date.now() - tsMs < 120000) {
       const b = document.getElementById('emBanner');
@@ -437,7 +447,7 @@ async function connectRelays() {
 }
 
 function switchTab(i) {
-  ['pgMap', 'pgNet', 'pgQuests', 'pgProfile'].forEach((id, idx) => {
+  ['pgMap', 'pgNet', 'pgQuests', 'pgWiki', 'pgProfile'].forEach((id, idx) => {
     document.getElementById(id).classList.toggle('active', idx === i);
     document.getElementById('tab' + idx).classList.toggle('act', idx === i);
   });
@@ -455,7 +465,8 @@ function closeModal(id) { document.getElementById(id).style.display = 'none'; }
 
 async function sendBeacon() {
   await publishPkt({ t: 'GPS', m: 'Координаты маяка', lat: myLat, lon: myLon });
-  alert('📍 Координаты отправлены в сеть');
+  alert('📍 Координа
+        ты отправлены в сеть');
 }
 
 async function submitPin() {
@@ -761,8 +772,33 @@ function renderProfile() {
   document.getElementById('profPub').textContent = `ID: ${getPub()}`;
 }
 
-function renderAll() { renderHeader(); renderMap(); renderNet(); renderQuests(); renderProfile(); }
+async function loadOnlineWiki() {
+  try {
+    const r = await fetch('wiki.json?t=' + Date.now());
+    if (!r.ok) return;
+    const arr = await r.json();
+    if (Array.isArray(arr) && arr.length) {
+      const custom = S.wiki.filter(w => !arr.some(x => x.title === w.title));
+      S.wiki = [...arr, ...custom];
+      saveS(); renderWiki();
+    }
+  } catch (_) {}
+}
 
+function renderWiki() {
+  const chips = document.getElementById('wikiChips'), list = document.getElementById('wikiList');
+  if (!chips || !list) return;
+  const cats = ['ВСЕ', ...new Set(S.wiki.map(w => (w.cat || 'ИНФО').trim().toUpperCase()))];
+  chips.innerHTML = cats.map(c => `<div class="chip ${wikiCat===c?'act':''}" onclick="wikiCat='${c}';renderWiki()">${c}</div>`).join('');
+  const dCol = { 'СМЕРТЕЛЬНО': '#EF5350', 'ВЫСОКИЙ': '#FF7043', 'СРЕДНИЙ': '#FFCA28', 'ИНФО': '#7FB069' };
+  const items = S.wiki.filter(w => wikiCat === 'ВСЕ' || (w.cat || 'ИНФО').trim().toUpperCase() === wikiCat);
+  list.innerHTML = items.map(w => {
+    const dg = (w.danger || 'ИНФО').trim().toUpperCase();
+    return `<div class="card"><div class="c-head" style="color:var(--amber)">[${(w.cat||'ИНФО').trim()}] ${(w.title||'').trim()}</div><div style="color:${dCol[dg]||'#CFAF70'};font-size:10px;margin-bottom:3px">Уровень: ${dg}</div><div class="c-body">${(w.body||'').trim()}</div></div>`;
+  }).join('');
+}
+
+function renderAll() { renderHeader(); renderMap(); renderNet(); renderQuests(); renderWiki(); renderProfile(); }
 loadDeps(() => {
   if (!S.priv && window.NostrTools) { S.priv = window.NostrTools.generatePrivateKey(); saveS(); }
   if (window.Telegram?.WebApp) {
@@ -780,6 +816,7 @@ loadDeps(() => {
     });
   }
   connectRelays(); renderAll();
+  loadOnlineWiki();
 });
 </script>
 </body>
