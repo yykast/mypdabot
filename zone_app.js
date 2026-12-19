@@ -224,7 +224,13 @@
     } else if (tp === 'EMISSION' && Date.now() - ts < 120000) {
       alert(`☢ ${p.tt}: ${p.m}`);
     }
-    save(); render();
+        save();
+    const tag = document.activeElement?.tagName;
+    if (tab !== 4 && tag !== 'INPUT' && tag !== 'SELECT') {
+      render();
+    } else {
+      renderHdr();
+    }
   }
 
   async function connect() {
@@ -396,11 +402,11 @@
       let body = '';
       if (netSub === 0) {
         const list = S.msgs.filter(m => dmPeer === 'ALL' ? (m.to === 'ALL' && m.rm === room) : (m.to !== 'ALL' && (m.pk === dmPeer || m.to === dmPeer)));
-        body = list.map(m => `<div class="p-card ${m.out ? 'out' : ''}"><div style="font-size:10px;font-weight:bold;color:${FACTIONS[m.f]?.c || '#cfaf70'}">${m.c} • ${m.time}</div><div style="margin-top:2px">${m.m}</div>${m.lat ? `<div style="color:#7fb069;font-size:10px">📍 ${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</div>` : ''}</div>`).join('');
+        body = list.map(m => `<div class="p-card ${m.out ? 'out' : ''}"><div style="font-size:10px;font-weight:bold;color:${FACTIONS[m.f]?.c || '#cfaf70'}">${m.c} #${(m.pk || '').slice(-4).toUpperCase()} • ${m.time}</div><div style="margin-top:2px">${m.m}</div>${m.lat ? `<div style="color:#7fb069;font-size:10px">📍 ${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</div>` : ''}</div>`).join('');
       } else if (netSub === 1) {
         body = S.news.map(n => `<div class="p-card"><div style="color:#cfaf70;font-weight:bold">[${n.time}] ${n.a}: ${n.tt}</div><div>${n.b}</div></div>`).join('');
       } else {
-        body = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().toLowerCase()).map(p => `<div class="p-card"><div style="font-weight:bold;color:${FACTIONS[p.f]?.c || '#fff'}">${p.c} [${FACTIONS[p.f]?.t}] • ${STATUSES[p.st] || ''}</div><div class="p-btn p-grn" style="margin-top:5px" data-go="${p.pk}" data-nm="${p.c}"><span>💬 НАПИСАТЬ В ЛС</span></div></div>`).join('');
+        body = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().toLowerCase()).map(p => `<div class="p-card"><div style="font-weight:bold;color:${FACTIONS[p.f]?.c || '#fff'}">${p.c} #${p.pk.slice(-4).toUpperCase()} [${FACTIONS[p.f]?.t}] • ${STATUSES[p.st] || ''}</div><div class="p-btn p-grn" style="margin-top:5px" data-go="${p.pk}" data-nm="${p.c}"><span>💬 НАПИСАТЬ В ЛС</span></div></div>`).join('');
       }
       const inBar = netSub === 0
         ? `<div style="display:flex;gap:5px;margin-top:5px"><div class="p-btn" id="bLoc"><span>📍</span></div><input class="p-inp" id="cInp" placeholder="${dmPeer === 'ALL' ? `В канал (${rmTitle})...` : `Лично для ${dmTitle}...`}"><div class="p-btn p-act" id="bSnd"><span>➤</span></div></div>`
@@ -528,8 +534,13 @@ scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padd
         const k = (prompt('Вставьте приватный ключ (64 hex):') || '').trim().toLowerCase();
         if (/^[0-9a-f]{64}$/.test(k)) {
           const oldPub = getPub(); if (oldPub) S.wallets[oldPub] = S.ru;
-          S.priv = k; const newPub = getPub(); S.ru = S.wallets[newPub] ?? 0;
-          save(); connect(); render(); alert('Ключ импортирован');
+          S.priv = k;
+          const newPub = getPub().toLowerCase();
+          S.ru = S.wallets[newPub] ?? 0;
+          const myOld = [...S.msgs].reverse().find(m => m.pk === newPub);
+          if (myOld) { S.call = myOld.c; S.fac = myOld.f; }
+          save(); connect(); render();
+          alert(`✅ Ключ импортирован (${S.call}). Если позывной старый — укажите свой выше и нажмите «Сохранить».`);
         }
       };
     }
