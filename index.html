@@ -290,15 +290,33 @@ async function decryptRoom(cipherStr) {
 }
 
 function getPub() { return window.NostrTools ? window.NostrTools.getPublicKey(S.priv) : ''; }
-
 async function publishPkt(pkt) {
   if (!window.NostrTools) return null;
   const pub = getPub();
   const room = (pkt.rm || PUB_ROOM).toUpperCase();
-  const full = Object.assign({
-    id: crypto.randomUUID().slice(0, 12), t: pkt.t || 'MSG', c: S.call, f: S.fac,
-    st: S.st, rk: 120, to: 'ALL', rm: room, tt: '', m: '', ex: '', a: 0, xp: 0, r: 40
-  }, pkt);
+  const typeVal = pkt.tp || pkt.t || 'MSG';
+  const amtVal = pkt.amt ?? pkt.a ?? 0;
+  const full = {
+    id: crypto.randomUUID().slice(0, 12),
+    ts: Date.now(),
+    tp: typeVal,
+    c: S.call,
+    f: S.fac,
+    st: S.st,
+    rk: 120,
+    to: (pkt.to || 'ALL').toUpperCase(),
+    rm: room,
+    tt: pkt.tt || '',
+    m: pkt.m || '',
+    ex: pkt.ex || '',
+    amt: amtVal,
+    xp: pkt.xp || 0,
+    r: pkt.r || 40
+  };
+  if (pkt.lat != null && pkt.lon != null) {
+    full.lat = pkt.lat;
+    full.lon = pkt.lon;
+  }
   const content = await encryptRoom(JSON.stringify(full), room);
   const tags = [['t', await roomTag(room)]];
   if (room !== PUB_ROOM) tags.push(['t', await roomTag(PUB_ROOM)]);
@@ -320,66 +338,71 @@ async function handleEv(ev) {
   const pk = (ev.pubkey || '').toLowerCase();
   const myPk = getPub().toLowerCase();
   const myCallUp = (S.call || '').trim().toUpperCase();
-  if (pk && pk !== myPk && p.t !== 'TG_PING') {
+  const tp = p.tp || p.t || 'MSG';
+  const amt = p.amt ?? p.a ?? 0;
+  const tsMs = p.ts || (ev.created_at ? ev.created_at * 1000 : Date.now());
+
+  if (pk && pk !== myPk && tp !== 'TG_PING') {
     S.contacts[pk] = Object.assign(S.contacts[pk] || { pk, unr: 0 }, {
       c: p.c || 'СТАЛКЕР', f: p.f || 0, st: p.st || 0,
       lat: p.lat ?? S.contacts[pk]?.lat, lon: p.lon ?? S.contacts[pk]?.lon, seen: Date.now()
     });
   }
-  const time = new Date(ev.created_at ? ev.created_at * 1000 : Date.now()).toTimeString().slice(0, 5);
+  const time = new Date(tsMs).toTimeString().slice(0, 5);
   const toRaw = (p.to || 'ALL').trim();
   const toMe = (toRaw.toLowerCase() === myPk) || (myCallUp && toRaw.toUpperCase() === myCallUp);
-  if (p.t === 'MSG' || p.t === 'GPS' || p.t === 'VOICE') {
+
+  if (tp === 'MSG' || tp === 'GPS' || tp === 'VOICE') {
     if (toRaw.toUpperCase() === 'ALL' || toMe) {
       if (S.msgs.some(x => x.id === p.id)) return;
       if (toMe && pk !== myPk && S.contacts[pk]) S.contacts[pk].unr = (S.contacts[pk].unr || 0) + 1;
       S.msgs.push({
         id: p.id, time, c: p.c, pk, f: p.f || 0, to: toMe ? myPk : 'ALL',
         rm: (p.rm || PUB_ROOM).toUpperCase(),
-        m: p.t === 'VOICE' ? `🎙 Радиопередача (${p.a} сек)` : p.m,
+        m: tp === 'VOICE' ? `🎙 Радиопередача (${amt} сек)` : p.m,
         out: pk === myPk, lat: p.lat, lon: p.lon
       });
     }
-  } else if (p.t === 'PIN') {
+  } else if (tp === 'PIN') {
     const [code, pid] = (p.ex || '').split('|');
     if (p.lat && p.lon && !S.pins.some(x => x.id === pid)) {
       S.pins.unshift({ id: pid || p.id, tp: code || 'ANOMALY', tt: p.tt, d: p.m, lat: p.lat, lon: p.lon, a: p.c });
     }
-  } else if (p.t === 'PIN_DEL') {
+  } else if (tp === 'PIN_DEL') {
     S.pins = S.pins.filter(x => x.id !== p.ex);
-  } else if (p.t === 'QUEST') {
+  } else if (tp === 'QUEST') {
     const [qid, code, multi, exp] = (p.ex || '').split('|');
     if (qid && !S.quests.some(x => x.id === qid)) {
       S.quests.unshift({
         id: qid, tt: p.tt, d: p.m, c: p.c, ipk: pk, lat: p.lat, lon: p.lon,
-        code: code || '', ru: p.a || 0, xp: p.xp || 100, multi: multi === '1', exp: +(exp || 0), st: 0
+        code: code || '', ru: amt, xp: p.xp || 100, multi: multi === '1', exp: +(exp || 0), st: 0
       });
     }
-  } else if (p.t === 'QUEST_TAKE') {
+  } else if (tp === 'QUEST_TAKE') {
     const q = S.quests.find(x => x.id === p.ex);
     if (q && !q.multi && q.st === 0 && pk !== myPk) q.st = 3;
-  } else if (p.t === 'QUEST_APPROVED' && toMe) {
+  } else if (tp === 'QUEST_APPROVED' && toMe) {
     const q = S.quests.find(x => x.id === p.ex);
     if (q && q.st !== 2) { q.st = 2; S.ru += q.ru; alert(`✅ Задание принято: ${q.tt} (+${q.ru} RU)`); }
-  } else if (p.t === 'QUEST_CANCEL') {
+  } else if (tp === 'QUEST_CANCEL') {
     const q = S.quests.find(x => x.id === p.ex);
     if (q) q.st = 3;
-  } else if (p.t === 'NEWS') {
+  } else if (tp === 'NEWS') {
     S.news.unshift({ time, a: p.c, tt: p.tt, b: p.m });
-  } else if (p.t === 'TX' && toMe && (p.a || 0) > 0) {
-    publishPkt({ t: 'TX_ACK', to: pk.toUpperCase(), ex: p.id });
+  } else if (tp === 'TX' && toMe && amt > 0) {
+    publishPkt({ tp: 'TX_ACK', to: pk.toUpperCase(), ex: p.id });
     if (!seenIds.has('tx_' + p.id)) {
-      seenIds.add('tx_' + p.id); S.ru += p.a;
-      alert(`💸 Получено ${p.a} RU от ${p.c}: ${p.m}`);
+      seenIds.add('tx_' + p.id); S.ru += amt;
+      alert(`💸 Получено ${amt} RU от ${p.c}: ${p.m}`);
     }
-  } else if (p.t === 'TX_ACK' && toMe && p.ex) {
+  } else if (tp === 'TX_ACK' && toMe && p.ex) {
     const idx = S.pendingTx.findIndex(x => x.id === p.ex);
     if (idx >= 0) {
       const done = S.pendingTx.splice(idx, 1)[0];
       alert(`✅ Перевод ${done.amt} RU доставлен для ${done.to}!`);
     }
-  } else if (p.t === 'EMISSION') {
-    if (Date.now() - (p.ts || ev.created_at * 1000 || Date.now()) < 120000) {
+  } else if (tp === 'EMISSION') {
+    if (Date.now() - tsMs < 120000) {
       const b = document.getElementById('emBanner');
       b.style.display = 'block'; b.textContent = `☢ ${p.tt}: ${p.m}`;
       setTimeout(() => b.style.display = 'none', 45000);
@@ -387,6 +410,7 @@ async function handleEv(ev) {
   }
   saveS(); renderAll();
 }
+
 async function connectRelays() {
   Object.values(sockets).forEach(ws => { try { ws.close(); } catch (_) {} });
   sockets = {};
