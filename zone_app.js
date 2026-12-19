@@ -173,6 +173,13 @@
           out: pk === myPk, lat: p.lat, lon: p.lon
         });
       }
+    } else if (tp === 'ROOM_INV' && toMe) {
+      const invCode = (p.ex || '').trim().toUpperCase();
+      const invAlias = (p.tt || invCode).trim();
+      if (invCode && confirm(`📡 ${p.c} приглашает в закрытый канал «${invAlias}» (${invCode}). Подключиться?`)) {
+        if (!S.rooms.some(x => x.code === invCode) && S.rooms.length < 5) S.rooms.push({ code: invCode, alias: invAlias });
+        room = invCode; dmPeer = 'ALL'; save(); connect(); render();
+      }
     } else if (tp === 'PIN') {
       const [code, pid] = (p.ex || '').split('|');
       if (p.lat && p.lon && !S.pins.some(x => x.id === pid)) {
@@ -222,10 +229,8 @@
 
   async function connect() {
     Object.values(sockets).forEach(ws => { try { ws.close(); } catch (_) {} });
-    const tags = [await roomTag(PUB_ROOM)];
-    for (const r of S.rooms) tags.push(await roomTag(r.code));
     const since = Math.floor(Date.now() / 1000) - 86400;
-    const sub = JSON.stringify(['REQ', 'zpda', { kinds: [KIND], '#t': tags, since, limit: 200 }]);
+    const sub = JSON.stringify(['REQ', 'zpda', { kinds: [KIND], since, limit: 250 }]);
     RELAYS.forEach(url => {
       const open = () => {
         const ws = new WebSocket(url);
@@ -376,13 +381,18 @@
       let chips = `<div class="chip ${dmPeer === 'ALL' && room === PUB_ROOM ? 'act' : ''}" data-r="${PUB_ROOM}">📡 ${PUB_ROOM}</div>`;
       S.rooms.forEach(r => chips += `<div class="chip ${dmPeer === 'ALL' && room === r.code ? 'act' : ''}" data-r="${r.code}">🔒 ${r.alias || r.code}</div>`);
       chips += `<div class="chip" id="addRm" style="color:#7fb069;border-color:#7fb069">+ КАНАЛ</div>`;
-      Object.values(S.peers).filter(p => p.c !== 'BRIDGE').forEach(p => {
+      Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().toLowerCase()).forEach(p => {
         if (p.unr > 0 || dmPeer === p.pk || S.msgs.some(m => m.to !== 'ALL' && (m.pk === p.pk || m.to === p.pk))) {
           chips += `<div class="chip ${dmPeer === p.pk ? 'act' : ''}" data-dm="${p.pk}" data-nm="${p.c}">💬 ${p.c}${p.unr > 0 ? ` (+${p.unr})` : ''}</div>`;
         }
       });
-            const dmBar = (netSub === 0 && dmPeer !== 'ALL')
-        ? `<div class="p-card" style="display:flex;justify-content:space-between;align-items:center;border-color:#7fb069"><span style="color:#7fb069">🔒 ЛС: ${dmTitle}</span><div class="p-btn p-act" id="bTx"><span>💸 ПЕРЕВЕСТИ RU</span></div></div>`
+      const dmBar = (netSub === 0 && dmPeer !== 'ALL')
+        ? `<div class="p-card" style="display:flex;justify-content:space-between;align-items:center;border-color:#7fb069;gap:5px"><span style="color:#7fb069;flex:1">🔒 ЛС: ${dmTitle}</span><div class="p-btn p-act" id="bTx"><span>💸 ПЕРЕВЕСТИ RU</span></div><div class="p-btn" id="bClrDm" style="padding:6px 8px"><span>🧹</span></div></div>`
+        : '';
+      const curRm = S.rooms.find(x => x.code === room);
+      const rmTitle = curRm ? (curRm.alias || curRm.code) : room;
+      const chBar = (netSub === 0 && dmPeer === 'ALL' && room !== PUB_ROOM)
+        ? `<div class="p-card" style="display:flex;justify-content:space-between;align-items:center;border-color:#cfaf70;background:#222018;gap:4px"><span style="color:#cfaf70;font-weight:bold;font-size:11px;flex:1">🔒 ${rmTitle} [${room}]</span><div class="p-btn p-grn" id="bInv" style="padding:4px 8px"><span>➕ ПОЗВАТЬ</span></div><div class="p-btn" id="bChCfg" style="padding:4px 8px"><span>⚙</span></div></div>`
         : '';
       let body = '';
       if (netSub === 0) {
@@ -391,12 +401,12 @@
       } else if (netSub === 1) {
         body = S.news.map(n => `<div class="p-card"><div style="color:#cfaf70;font-weight:bold">[${n.time}] ${n.a}: ${n.tt}</div><div>${n.b}</div></div>`).join('');
       } else {
-        body = Object.values(S.peers).filter(p => p.c !== 'BRIDGE').map(p => `<div class="p-card"><div style="font-weight:bold;color:${FACTIONS[p.f]?.c || '#fff'}">${p.c} [${FACTIONS[p.f]?.t}] • ${STATUSES[p.st] || ''}</div><div class="p-btn p-grn" style="margin-top:5px" data-go="${p.pk}" data-nm="${p.c}"><span>💬 НАПИСАТЬ В ЛС</span></div></div>`).join('');
+        body = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().toLowerCase()).map(p => `<div class="p-card"><div style="font-weight:bold;color:${FACTIONS[p.f]?.c || '#fff'}">${p.c} [${FACTIONS[p.f]?.t}] • ${STATUSES[p.st] || ''}</div><div class="p-btn p-grn" style="margin-top:5px" data-go="${p.pk}" data-nm="${p.c}"><span>💬 НАПИСАТЬ В ЛС</span></div></div>`).join('');
       }
       const inBar = netSub === 0
-        ? `<div style="display:flex;gap:5px;margin-top:5px"><div class="p-btn" id="bLoc"><span>📍</span></div><input class="p-inp" id="cInp" placeholder="${dmPeer === 'ALL' ? `В канал (${room})...` : `Лично для ${dmTitle}...`}"><div class="p-btn p-act" id="bSnd"><span>➤</span></div></div>`
+        ? `<div style="display:flex;gap:5px;margin-top:5px"><div class="p-btn" id="bLoc"><span>📍</span></div><input class="p-inp" id="cInp" placeholder="${dmPeer === 'ALL' ? `В канал (${rmTitle})...` : `Лично для ${dmTitle}...`}"><div class="p-btn p-act" id="bSnd"><span>➤</span></div></div>`
         : '';
-      scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px"><div style="display:flex;gap:5px;margin-bottom:5px"><div class="p-btn ${netSub === 0 ? 'p-act' : ''}" style="flex:1" data-s="0"><span>💬 ЧАТЫ</span></div><div class="p-btn ${netSub === 1 ? 'p-act' : ''}" style="flex:1" data-s="1"><span>📰 СВОДКА</span></div><div class="p-btn ${netSub === 2 ? 'p-act' : ''}" style="flex:1" data-s="2"><span>👥 КОНТАКТЫ</span></div></div>${netSub === 0 ? `<div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:5px">${chips}</div>${dmBar}` : ''}<div id="cBox" style="flex:1;overflow-y:auto">${body}</div>${inBar}</div>`;
+      scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px"><div style="display:flex;gap:5px;margin-bottom:5px"><div class="p-btn ${netSub === 0 ? 'p-act' : ''}" style="flex:1" data-s="0"><span>💬 ЧАТЫ</span></div><div class="p-btn ${netSub === 1 ? 'p-act' : ''}" style="flex:1" data-s="1"><span>📰 СВОДКА</span></div><div class="p-btn ${netSub === 2 ? 'p-act' : ''}" style="flex:1" data-s="2"><span>👥 КОНТАКТЫ</span></div></div>${netSub === 0 ? `<div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:5px">${chips}</div>${dmBar}${chBar}` : ''}<div id="cBox" style="flex:1;overflow-y:auto">${body}</div>${inBar}</div>`;
       const cb = document.getElementById('cBox'); if (cb) cb.scrollTop = cb.scrollHeight;
       scr.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { netSub = +b.dataset.s; render(); });
       scr.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { dmPeer = 'ALL'; room = b.dataset.r; render(); });
@@ -407,6 +417,30 @@
         const c = (prompt('Код закрытого канала:') || '').trim().toUpperCase().slice(0, 24);
         if (c && c !== PUB_ROOM && !S.rooms.some(x => x.code === c)) { S.rooms.push({ code: c, alias: c }); room = c; dmPeer = 'ALL'; save(); connect(); render(); }
       };
+      const binv = document.getElementById('bInv');
+      if (binv) binv.onclick = async () => {
+        const list = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().toLowerCase());
+        if (!list.length) { alert('Список контактов пуст'); return; }
+        const pick = prompt('Кого позвать? Введите номер:\n' + list.map((p, i) => `${i + 1}. ${p.c}`).join('\n'));
+        const target = list[parseInt(pick || '0', 10) - 1];
+        if (!target) return;
+        await sendPkt({ tp: 'ROOM_INV', to: target.pk.toUpperCase(), rm: PUB_ROOM, tt: rmTitle, m: `Приглашение в закрытый канал ${room}`, ex: room });
+        alert(`📡 Приглашение отправлено для ${target.c}`);
+      };
+      const bcfg = document.getElementById('bChCfg');
+      if (bcfg) bcfg.onclick = () => {
+        const act = prompt(`Канал ${rmTitle} [${room}]:\n1 — Переименовать ярлык\n2 — Очистить историю канала\n3 — Покинуть и удалить канал`);
+        if (act === '1' && curRm) {
+          const nw = (prompt('Новое название канала:', rmTitle) || '').trim().slice(0, 22);
+          if (nw) { curRm.alias = nw; save(); render(); }
+        } else if (act === '2') {
+          S.msgs = S.msgs.filter(m => !(m.to === 'ALL' && m.rm === room));
+          save(); render();
+        } else if (act === '3') {
+          S.rooms = S.rooms.filter(x => x.code !== room);
+          room = PUB_ROOM; save(); connect(); render();
+        }
+      };
       const btx = document.getElementById('bTx');
       if (btx) btx.onclick = async () => {
         const amt = parseInt(prompt(`Перевод для ${dmTitle} (есть ${S.ru} RU):`, '100') || '0', 10);
@@ -416,6 +450,13 @@
         S.ru -= amt; S.escrow.push({ id: pkt.id, to: dmTitle, amt, ts: Date.now() });
         S.msgs.push({ id: pkt.id, time: new Date().toTimeString().slice(0, 5), c: S.call, pk: getPub().toLowerCase(), f: S.fac, to: dmPeer, rm: PUB_ROOM, m: `💸 Перевод ${amt} RU — ⏳ ожидание...`, out: true });
         save(); render();
+      };
+      const bclr = document.getElementById('bClrDm');
+      if (bclr) bclr.onclick = () => {
+        if (!confirm(`Удалить переписку с ${dmTitle} и закрыть вкладку ЛС?`)) return;
+        S.msgs = S.msgs.filter(m => !(m.to !== 'ALL' && (m.pk === dmPeer || m.to === dmPeer)));
+        if (S.peers[dmPeer]) S.peers[dmPeer].unr = 0;
+        dmPeer = 'ALL'; room = PUB_ROOM; save(); render();
       };
       const sendFn = async gps => {
         const inp = document.getElementById('cInp');
@@ -444,7 +485,7 @@
       });
       scr.querySelectorAll('[data-qd]').forEach(b => b.onclick = async () => {
         const q = S.quests.find(x => x.id === b.dataset.qd); if (!q) return;
-        if (q.code) {
+                if (q.code) {
           if ((prompt('Секретный код:') || '').trim().toUpperCase() !== q.code.toUpperCase()) { alert('Неверный код'); return; }
           q.st = 2; S.ru += q.ru; await sendPkt({ tp: 'QUEST_DONE', to: q.ipk.toUpperCase(), tt: q.tt, ex: q.id, amt: q.ru });
         } else {
@@ -465,7 +506,7 @@
       scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px"><div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:5px">${chips}</div><div style="flex:1;overflow-y:auto">${list}</div></div>`;
       scr.querySelectorAll('[data-wc]').forEach(b => b.onclick = () => { wikiCat = b.dataset.wc; render(); });
     } else {
-      scr.innerHTML = `<div style="padding:6px;overflow-y:auto;height:100%"><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">ЛИЧНОЕ ДОСЬЕ</div><input class="p-inp" id="pCall" value="${S.call}" style="margin-bottom:6px"><select class="p-inp" id="pFac" style="margin-bottom:6px">${FACTIONS.map((f, i) => `<option value="${i}" ${S.fac === i ? 'selected' : ''}>${f.t}`).join('')}</select><select class="p-inp" id="pSt" style="margin-bottom:6px">${STATUSES.map((s, i) => `<option value="${i}" ${S.st === i ? 'selected' : ''}>${s}`).join('')}</select><div class="p-btn p-grn" id="pSave"><span>СОХРАНИТЬ ДОСЬЕ</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold">БАЛАНС: ${S.ru} RU</div><div style="font-size:10px;color:#86948e;word-break:break-all;margin:5px 0">ID: ${getPub()}</div><div style="display:flex;gap:6px"><div class="p-btn" style="flex:1" id="pExp"><span>🔑 ЭКСПОРТ</span></div><div class="p-btn" style="flex:1" id="pImp"><span>📥 ИМПОРТ</span></div></div></div></div>`;
+      scr.innerHTML = `<div style="padding:6px;overflow-y:auto;height:100%"><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">ЛИЧНОЕ ДОСЬЕ</div><input class="p-inp" id="pCall" value="${S.call}" style="margin-bottom:6px"><select class="p-inp" id="pFac" style="margin-bottom:6px">${FACTIONS.map((f, i) => `<option value="${i}" ${S.fac === i ? 'selected' : ''}>${f.t}</option>`).join('')}</select><select class="p-inp" id="pSt" style="margin-bottom:6px">${STATUSES.map((s, i) => `<option value="${i}" ${S.st === i ? 'selected' : ''}>${s}</option>`).join('')}</select><div class="p-btn p-grn" id="pSave"><span>СОХРАНИТЬ ДОСЬЕ</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold">БАЛАНС: ${S.ru} RU</div><div style="font-size:10px;color:#86948e;word-break:break-all;margin:5px 0">ID: ${getPub()}</div><div style="display:flex;gap:6px"><div class="p-btn" style="flex:1" id="pExp"><span>🔑 ЭКСПОРТ</span></div><div class="p-btn" style="flex:1" id="pImp"><span>📥 ИМПОРТ</span></div></div></div></div>`;
       document.getElementById('pSave').onclick = () => {
         S.call = (document.getElementById('pCall').value.trim() || 'СТАЛКЕР').toUpperCase().slice(0, 18);
         S.fac = +document.getElementById('pFac').value;
