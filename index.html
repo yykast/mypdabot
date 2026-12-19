@@ -198,6 +198,9 @@ nav .para{flex:1;padding:8px 2px;font-size:10.5px}
 </div>
 
 <script>
+  window.onerror = function(msg, url, line) {
+  alert('Ошибка JS (строка ' + line + '): ' + msg);
+};
 const CDN_LIBS = [
   ['script', 'https://cdn.jsdelivr.' + 'net/npm/nostr-tools@1.17.0/lib/nostr.bundle.js'],
   ['script', 'https://telegram.' + 'org/js/telegram-web-app.js']
