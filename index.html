@@ -71,12 +71,9 @@ nav .para{flex:1;padding:8px 4px;font-size:11px}
   </div>
   <div class="pages">
     <div class="page active" id="pgMap">
-      <div class="map-top">
+            <div class="map-top">
         <span class="map-coords" id="mapCoords">55.0120, 36.4650</span>
-        <div class="row">
-          <div class="para" onclick="centerOnMe()"><span>◎ Я</span></div>
-          <div class="para" id="btnSat" onclick="toggleSat()"><span>🛰 СПУТНИК</span></div>
-        </div>
+        <div class="para" onclick="centerOnMe()"><span>◎ Я</span></div>
       </div>
       <div id="mapBox">
         <div id="map"></div>
@@ -229,7 +226,7 @@ let S = JSON.parse(localStorage.getItem('zpda_web_v1') || 'null') || {
   channels: [], msgs: [], news: [], pins: [], contacts: {}
 };
 let sockets = {}, netOn = true, activeRoom = PUB_ROOM, dmPeer = 'ALL', dmTitle = '', netSub = 0;
-let myLat = 55.0120, myLon = 36.4650, hasGps = false, map, osmLayer, satLayer, isSat = false, markers = [];
+let myLat = 55.0120, myLon = 36.4650, hasGps = false, map, osmLayer, markers = [];
 const seenIds = new Set();
 
 function saveS() {
@@ -376,13 +373,6 @@ function setNetSub(i) {
   netSub = i;
   [0, 1, 2].forEach(idx => document.getElementById('sub' + idx).classList.toggle('act', idx === i));
   renderNet();
-}
-function toggleSat() {
-  if (!map) return;
-  isSat = !isSat;
-  if (isSat) { map.removeLayer(osmLayer); satLayer.addTo(map); }
-  else { map.removeLayer(satLayer); osmLayer.addTo(map); }
-  document.getElementById('btnSat').classList.toggle('act', isSat);
 }
 function centerOnMe() { if (map) map.setView([myLat, myLon], 16); }
 function openPinModal() { document.getElementById('pinModal').style.display = 'flex'; }
@@ -545,7 +535,6 @@ loadDeps(() => {
   if (window.L) {
     map = L.map('map', { zoomControl: false }).setView([myLat, myLon], 15);
     osmLayer = L.tileLayer('https://{s}.tile.' + 'openstreetmap.org/{z}/{x}/{y}.png', { className: 'pda-tiles', maxZoom: 19 }).addTo(map);
-    satLayer = L.tileLayer('https://server.' + 'https://arcgisonline.com{z}/{y}/{x}', { maxZoom: 19 });
     map.on('move', () => {
       const c = map.getCenter();
       document.getElementById('mapCoords').textContent = `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`;
