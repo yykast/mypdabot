@@ -465,8 +465,7 @@ function closeModal(id) { document.getElementById(id).style.display = 'none'; }
 
 async function sendBeacon() {
   await publishPkt({ t: 'GPS', m: 'Координаты маяка', lat: myLat, lon: myLon });
-  alert('📍 Координа
-        ты отправлены в сеть');
+  alert('📍 Координаты отправлены в сеть');
 }
 
 async function submitPin() {
