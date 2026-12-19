@@ -26,10 +26,12 @@ header{background:var(--panel);padding:6px 10px;display:flex;align-items:center;
 .page.active{display:flex}
 nav{background:#0E1211;padding:6px 8px;display:flex;gap:6px;border-top:1px solid var(--border)}
 nav .para{flex:1;padding:8px 4px;font-size:11px}
-#mapBox{flex:1;position:relative;border:1px solid var(--border);border-radius:5px;overflow:hidden}
-#map{width:100%;height:100%;background:#101413}
-.pda-tiles{filter:invert(100%) hue-rotate(180deg) brightness(88%) contrast(115%) sepia(25%)}
-.crosshair{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:var(--amber);font-size:22px;font-weight:bold;pointer-events:none;z-index:500;text-shadow:0 0 4px #000}
+#mapBox{flex:1;position:relative;border:1px solid var(--border);border-radius:5px;overflow:hidden;background:#101413;touch-action:none}
+#mapCanvas{width:100%;height:100%;display:block}
+.crosshair{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:var(--amber);font-size:22px;font-weight:bold;pointer-events:none;z-index:10;text-shadow:0 0 4px #000}
+.zoom-box{position:absolute;right:8px;bottom:8px;display:flex;flex-direction:column;gap:5px;z-index:15}
+.zoom-btn{width:32px;height:32px;background:rgba(24,30,28,.92);border:1px solid var(--amber);color:var(--amber);font-size:18px;font-weight:bold;border-radius:4px;cursor:pointer}
+.map-popup{position:absolute;left:8px;right:48px;bottom:8px;background:rgba(24,30,28,.95);border:1px solid var(--amber);border-radius:5px;padding:7px 9px;font-size:11px;display:none;z-index:20}
 .map-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:6px}
 .map-coords{font-size:10.5px;color:var(--amber);font-weight:bold}
 .map-btns{display:flex;gap:6px;margin-top:6px}
@@ -71,13 +73,18 @@ nav .para{flex:1;padding:8px 4px;font-size:11px}
   </div>
   <div class="pages">
     <div class="page active" id="pgMap">
-            <div class="map-top">
-        <span class="map-coords" id="mapCoords">55.0120, 36.4650</span>
+      <div class="map-top">
+        <span class="map-coords" id="mapCoords">55.01200, 36.46500</span>
         <div class="para" onclick="centerOnMe()"><span>◎ Я</span></div>
       </div>
       <div id="mapBox">
-        <div id="map"></div>
+        <canvas id="mapCanvas"></canvas>
         <div class="crosshair">+</div>
+        <div class="zoom-box">
+          <button class="zoom-btn" onclick="changeZoom(1)">+</button>
+          <button class="zoom-btn" onclick="changeZoom(-1)">−</button>
+        </div>
+        <div class="map-popup" id="mapPopup" onclick="this.style.display='none'"></div>
       </div>
       <div class="map-btns">
         <div class="para grn" onclick="sendBeacon()"><span>📍 МАЯК В СЕТЬ</span></div>
@@ -159,7 +166,7 @@ nav .para{flex:1;padding:8px 4px;font-size:11px}
       <option value="cross">По прицелу в центре карты (+)</option>
       <option value="gps">По моим GPS-координатам</option>
     </select>
-    <input id="pinTitle" placeholder="Название (напр. Электра у оврага)">
+        <input id="pinTitle" placeholder="Название (напр. Электра у оврага)">
     <input id="pinDesc" placeholder="Описание (необязательно)">
     <div class="row">
       <div class="para" style="flex:1" onclick="closeModal('pinModal')"><span>Отмена</span></div>
@@ -182,8 +189,6 @@ nav .para{flex:1;padding:8px 4px;font-size:11px}
 
 <script>
 const CDN_LIBS = [
-  ['link', 'https://cdn.jsdelivr.' + 'net/npm/leaflet@1.9.4/dist/leaflet.css'],
-  ['script', 'https://cdn.jsdelivr.' + 'net/npm/leaflet@1.9.4/dist/leaflet.js'],
   ['script', 'https://cdn.jsdelivr.' + 'net/npm/nostr-tools@1.17.0/lib/nostr.bundle.js'],
   ['script', 'https://telegram.' + 'org/js/telegram-web-app.js']
 ];
@@ -194,8 +199,7 @@ function loadDeps(cb) {
   setTimeout(finish, 2200);
   CDN_LIBS.forEach(([tag, url]) => {
     const el = document.createElement(tag);
-    if (tag === 'link') { el.rel = 'stylesheet'; el.href = url; }
-    else { el.src = url; el.async = false; }
+    el.src = url; el.async = false;
     el.onload = el.onerror = () => { if (--left <= 0) finish(); };
     document.head.appendChild(el);
   });
@@ -226,8 +230,9 @@ let S = JSON.parse(localStorage.getItem('zpda_web_v1') || 'null') || {
   channels: [], msgs: [], news: [], pins: [], contacts: {}
 };
 let sockets = {}, netOn = true, activeRoom = PUB_ROOM, dmPeer = 'ALL', dmTitle = '', netSub = 0;
-let myLat = 55.0120, myLon = 36.4650, hasGps = false, map, osmLayer, markers = [];
-const seenIds = new Set();
+let myLat = 55.0120, myLon = 36.4650, hasGps = false;
+let mapLat = 55.0120, mapLon = 36.4650, mapZoom = 14;
+const tileCache = new Map(), hitMarkers = [], seenIds = new Set();
 
 function saveS() {
   S.msgs = S.msgs.slice(-180);
@@ -277,6 +282,7 @@ async function decryptRoom(cipherStr) {
 }
 
 function getPub() { return window.NostrTools ? window.NostrTools.getPublicKey(S.priv) : ''; }
+
 async function publishPkt(pkt) {
   if (!window.NostrTools) return null;
   const pub = getPub();
@@ -296,7 +302,6 @@ async function publishPkt(pkt) {
   Object.values(sockets).forEach(ws => { if (ws.readyState === 1) ws.send(frame); });
   return full;
 }
-
 async function handleEv(ev) {
   if (!ev || !ev.id || seenIds.has(ev.id)) return;
   seenIds.add(ev.id);
@@ -366,7 +371,6 @@ function switchTab(i) {
     document.getElementById(id).classList.toggle('active', idx === i);
     document.getElementById('tab' + idx).classList.toggle('act', idx === i);
   });
-  if (i === 0 && map) setTimeout(() => map.invalidateSize(), 80);
   renderAll();
 }
 function setNetSub(i) {
@@ -374,7 +378,8 @@ function setNetSub(i) {
   [0, 1, 2].forEach(idx => document.getElementById('sub' + idx).classList.toggle('act', idx === i));
   renderNet();
 }
-function centerOnMe() { if (map) map.setView([myLat, myLon], 16); }
+function changeZoom(d) { mapZoom = Math.max(4, Math.min(18, mapZoom + d)); renderMap(); }
+function centerOnMe() { mapLat = myLat; mapLon = myLon; mapZoom = 16; renderMap(); }
 function openPinModal() { document.getElementById('pinModal').style.display = 'flex'; }
 function closeModal(id) { document.getElementById(id).style.display = 'none'; }
 
@@ -388,10 +393,11 @@ async function submitPin() {
   const where = document.getElementById('pinWhere').value;
   const tt = document.getElementById('pinTitle').value.trim() || PIN_META[tp].t;
   const d = document.getElementById('pinDesc').value.trim();
-  const c = (where === 'gps' && hasGps) || !map ? { lat: myLat, lng: myLon } : map.getCenter();
+  const lat = (where === 'gps' && hasGps) ? myLat : mapLat;
+  const lon = (where === 'gps' && hasGps) ? myLon : mapLon;
   const id = crypto.randomUUID();
-  S.pins.unshift({ id, tp, tt, d, lat: c.lat, lon: c.lng, a: S.call });
-  await publishPkt({ t: 'PIN', tt, m: d, lat: c.lat, lon: c.lng, ex: `${tp}|${id}` });
+  S.pins.unshift({ id, tp, tt, d, lat, lon, a: S.call });
+  await publishPkt({ t: 'PIN', tt, m: d, lat, lon, ex: `${tp}|${id}` });
   document.getElementById('pinTitle').value = ''; document.getElementById('pinDesc').value = '';
   closeModal('pinModal'); saveS(); renderAll();
 }
@@ -423,6 +429,7 @@ async function sendChat(withGps) {
   });
   inp.value = ''; saveS(); renderNet();
 }
+
 function saveProfile() {
   S.call = (document.getElementById('inCallsign').value.trim() || 'СТАЛКЕР').toUpperCase().slice(0, 18);
   S.fac = +document.getElementById('inFaction').value;
@@ -448,16 +455,114 @@ function renderHeader() {
   document.getElementById('ledGps').className = 'led ' + (hasGps ? 'on-g' : 'on-y');
 }
 
+function latLonToWorld(lat, lon, z) {
+  const n = Math.pow(2, z), rad = lat * Math.PI / 180;
+  return {
+    x: ((lon + 180) / 360) * n * 256,
+    y: ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n * 256
+  };
+}
+
+function worldToLatLon(wx, wy, z) {
+  const n = Math.pow(2, z), lon = (wx / (n * 256)) * 360 - 180;
+  const latRad = Math.atan(Math.sinh(Math.PI * (1 - 2 * wy / (n * 256))));
+  return { lat: latRad * 180 / Math.PI, lon };
+}
+
+function getTileImg(z, x, y) {
+  const key = `${z}/${x}/${y}`;
+  if (tileCache.has(key)) return tileCache.get(key);
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  const host = ['tile', 'openstreetmap', 'org'].join('.');
+  img.src = `https://${host}/${z}/${x}/${y}.png`;
+  img.onload = () => renderMap();
+  tileCache.set(key, img);
+  return img;
+}
+
 function renderMap() {
-  if (!map) return;
-  markers.forEach(m => map.removeLayer(m)); markers = [];
-  markers.push(L.circleMarker([myLat, myLon], { radius: 6, color: '#7FB069', fillOpacity: 0.9 }).addTo(map).bindPopup(`Я (${S.call})`));
-  Object.values(S.contacts).filter(c => c.c !== 'BRIDGE').forEach(c => {
-    if (c.lat && c.lon) markers.push(L.circleMarker([c.lat, c.lon], { radius: 5, color: FACTIONS[c.f]?.col || '#fff' }).addTo(map).bindPopup(`${c.c} [${FACTIONS[c.f]?.title}]`));
+  const cvs = document.getElementById('mapCanvas');
+  if (!cvs) return;
+  const w = cvs.clientWidth, h = cvs.clientHeight;
+  if (!w || !h) return;
+  if (cvs.width !== w || cvs.height !== h) { cvs.width = w; cvs.height = h; }
+  const ctx = cvs.getContext('2d');
+  ctx.fillStyle = '#101413';
+  ctx.fillRect(0, 0, w, h);
+
+  document.getElementById('mapCoords').textContent = `${mapLat.toFixed(5)}, ${mapLon.toFixed(5)}`;
+  const cWorld = latLonToWorld(mapLat, mapLon, mapZoom);
+  const leftW = cWorld.x - w / 2, topW = cWorld.y - h / 2;
+  const maxT = Math.pow(2, mapZoom);
+  const x0 = Math.floor(leftW / 256), x1 = Math.floor((leftW + w) / 256);
+  const y0 = Math.floor(topW / 256), y1 = Math.floor((topW + h) / 256);
+
+  ctx.save();
+  ctx.filter = 'invert(100%) hue-rotate(180deg) brightness(88%) contrast(115%) sepia(25%)';
+  for (let tx = x0; tx <= x1; tx++) {
+    for (let ty = y0; ty <= y1; ty++) {
+      if (ty < 0 || ty >= maxT) continue;
+      const wx = ((tx % maxT) + maxT) % maxT;
+      const img = getTileImg(mapZoom, wx, ty);
+      if (img.complete && img.naturalWidth > 0) {
+        ctx.drawImage(img, Math.round(tx * 256 - leftW), Math.round(ty * 256 - topW), 256, 256);
+      }
+    }
+  }
+  ctx.restore();
+
+  hitMarkers.length = 0;
+  const drawDot = (lat, lon, col, label, sub) => {
+    const pw = latLonToWorld(lat, lon, mapZoom);
+    const sx = pw.x - leftW, sy = pw.y - topW;
+    if (sx < -40 || sx > w + 40 || sy < -40 || sy > h + 40) return;
+    ctx.beginPath(); ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+    ctx.fillStyle = col; ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = '#101413'; ctx.stroke();
+    ctx.font = 'bold 11px monospace'; ctx.fillStyle = col;
+    ctx.fillText(label, sx + 9, sy + 4);
+    hitMarkers.push({ sx, sy, label, sub });
+  };
+
+  drawDot(myLat, myLon, '#7FB069', S.call, 'Ваша позиция');
+  Object.values(S.contacts).filter(c => c.c !== 'BRIDGE' && c.lat && c.lon).forEach(c => {
+    drawDot(c.lat, c.lon, FACTIONS[c.f]?.col || '#DCE3DF', c.c, FACTIONS[c.f]?.title || '');
   });
   S.pins.forEach(p => {
     const pm = PIN_META[p.tp] || PIN_META.ANOMALY;
-    markers.push(L.circleMarker([p.lat, p.lon], { radius: 7, color: pm.c, fillOpacity: 0.75 }).addTo(map).bindPopup(`${pm.i} <b>${p.tt}</b><br>${p.d || ''}<br><small>Автор: ${p.a}</small>`));
+drawDot(p.lat, p.lon, pm.c, `${pm.i} ${p.tt}`, `${p.d || pm.t} (Автор: ${p.a})`);
+  });
+}
+
+function initMapTouch() {
+  const cvs = document.getElementById('mapCanvas');
+  let dragging = false, moved = false, lx = 0, ly = 0;
+  cvs.addEventListener('pointerdown', e => {
+    dragging = true; moved = false; lx = e.clientX; ly = e.clientY;
+    cvs.setPointerCapture(e.pointerId);
+  });
+  cvs.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const dx = e.clientX - lx, dy = e.clientY - ly;
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+    lx = e.clientX; ly = e.clientY;
+    const cw = latLonToWorld(mapLat, mapLon, mapZoom);
+    const next = worldToLatLon(cw.x - dx, cw.y - dy, mapZoom);
+    mapLat = Math.max(-85, Math.min(85, next.lat)); mapLon = next.lon;
+    renderMap();
+  });
+  cvs.addEventListener('pointerup', e => {
+    dragging = false;
+    if (!moved) {
+      const r = cvs.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+      const hit = hitMarkers.find(m => Math.hypot(m.sx - px, m.sy - py) <= 22);
+      const pop = document.getElementById('mapPopup');
+      if (hit) {
+        pop.innerHTML = `<b style="color:var(--amber)">${hit.label}</b><br>${hit.sub}`;
+        pop.style.display = 'block';
+      } else pop.style.display = 'none';
+    }
   });
 }
 
@@ -476,17 +581,17 @@ function renderNet() {
     });
     if (S.channels.length < 5) h += `<div class="chip" style="border-color:var(--green);color:var(--green)" onclick="document.getElementById('chModal').style.display='flex'">+ КАНАЛ</div>`;
     Object.values(S.contacts).filter(c => c.c !== 'BRIDGE').forEach(c => {
-      const unr = c.unr ? ` (+${c.unr})` : '';
-      h += `<div class="chip dm ${dmPeer===c.pk?'act':''}" onclick="dmPeer='${c.pk}';dmTitle='${c.c}';S.contacts['${c.pk}'].unr=0;saveS();renderNet()">💬 ${c.c}${unr}</div>`;
+      if (c.unr > 0 || dmPeer === c.pk || S.msgs.some(m => m.to !== 'ALL' && (m.pk === c.pk || m.to.toLowerCase() === c.pk))) {
+        h += `<div class="chip dm ${dmPeer===c.pk?'act':''}" onclick="dmPeer='${c.pk}';dmTitle='${c.c}';S.contacts['${c.pk}'].unr=0;saveS();renderNet()">💬 ${c.c}${c.unr>0?` (+${c.unr})`:''}</div>`;
+      }
     });
     chips.innerHTML = h;
     document.getElementById('chatInput').placeholder = dmPeer === 'ALL' ? `В канал (${activeRoom})...` : `Лично для ${dmTitle}...`;
-
-    const filtered = S.msgs.filter(m => dmPeer === 'ALL' ? (m.to === 'ALL' && m.rm === activeRoom) : ((m.out && m.to.toLowerCase() === dmPeer) || (!m.out && m.pk === dmPeer && m.to !== 'ALL')));
+    const filtered = S.msgs.filter(m => dmPeer === 'ALL' ? (m.to === 'ALL' && m.rm === activeRoom) : (m.to !== 'ALL' && (m.pk === dmPeer || m.to.toLowerCase() === dmPeer)));
     filtered.forEach(m => {
       const col = FACTIONS[m.f]?.col || '#CFAF70';
-      const gps = m.lat && m.lon ? `<div style="color:var(--green);font-size:10px;margin-top:2px">📍 ${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</div>` : '';
-      list.innerHTML += `<div class="card ${m.out?'out':''}"><div class="c-head" style="color:${col}">${m.c} [${FACTIONS[m.f]?.title}] • ${m.time}</div><div class="c-body">${m.m}</div>${gps}</div>`;
+      const gps = m.lat ? `<div style="color:var(--green);font-size:10px">📍 ${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</div>` : '';
+      list.innerHTML += `<div class="card ${m.out?'out':''}"><div class="c-head" style="color:${col}">${m.c} [${FACTIONS[m.f]?.title||'Одиночки'}] • ${m.time}</div><div class="c-body">${m.m}</div>${gps}</div>`;
     });
     list.scrollTop = list.scrollHeight;
   } else if (netSub === 1) {
@@ -496,16 +601,8 @@ function renderNet() {
   } else {
     Object.values(S.contacts).filter(c => c.c !== 'BRIDGE').forEach(c => {
       const col = FACTIONS[c.f]?.col || '#DCE3DF';
-      list.innerHTML += `<div class="card"><div class="c-head" style="color:${col}">${c.c} [${FACTIONS[c.f]?.title}]</div><div class="c-body" style="font-size:11px;color:var(--muted)">${STATUSES[c.st] || ''}</div><div class="row" style="margin-top:5px"><div class="para grn" style="flex:1" onclick="dmPeer='${c.pk}';dmTitle='${c.c}';setNetSub(0)"><span>💬 ЛС</span></div><div class="para act" style="flex:1" onclick="sendRu('${c.pk}','${c.c}')"><span>💸 RU</span></div></div></div>`;
+      list.innerHTML += `<div class="card"><div class="c-head" style="color:${col}">${c.c} [${FACTIONS[c.f]?.title}] • ${STATUSES[c.st]||''}</div><div style="margin-top:5px"><div class="para grn" onclick="dmPeer='${c.pk}';dmTitle='${c.c}';netSub=0;renderNet()"><span>💬 НАПИСАТЬ В ЛС</span></div></div></div>`;
     });
-  }
-}
-
-async function sendRu(pk, call) {
-  const amt = parseInt(prompt(`Перевод RU для ${call} (доступно ${S.ru}):`) || '0', 10);
-  if (amt > 0 && amt <= S.ru) {
-    S.ru -= amt; saveS(); renderAll();
-    await publishPkt({ t: 'TX', to: pk.toUpperCase(), tt: call, a: amt, m: 'Перевод из Telegram' });
   }
 }
 
@@ -520,34 +617,22 @@ function renderProfile() {
 function renderAll() { renderHeader(); renderMap(); renderNet(); renderProfile(); }
 
 loadDeps(() => {
-  const tg = window.Telegram?.WebApp;
-  if (tg) {
-    tg.ready(); tg.expand();
-    const u = tg.initDataUnsafe?.user;
-    if (u && S.call === 'СТАЛКЕР-TG') {
-      S.call = (u.username || u.first_name || 'СТАЛКЕР').toUpperCase().slice(0, 18);
-    }
+  if (!S.priv && window.NostrTools) { S.priv = window.NostrTools.generatePrivateKey(); saveS(); }
+  if (window.Telegram?.WebApp) {
+    window.Telegram.WebApp.ready(); window.Telegram.WebApp.expand();
+    const u = window.Telegram.WebApp.initDataUnsafe?.user;
+    if (u && S.call === 'СТАЛКЕР-TG') { S.call = (u.first_name || 'СТАЛКЕР').toUpperCase().slice(0, 16); saveS(); }
   }
-  if (!S.priv || S.priv.length !== 64) {
-    S.priv = window.NostrTools.generatePrivateKey();
-    saveS();
-  }
-  if (window.L) {
-    map = L.map('map', { zoomControl: false }).setView([myLat, myLon], 15);
-    osmLayer = L.tileLayer('https://{s}.tile.' + 'openstreetmap.org/{z}/{x}/{y}.png', { className: 'pda-tiles', maxZoom: 19 }).addTo(map);
-    map.on('move', () => {
-      const c = map.getCenter();
-      document.getElementById('mapCoords').textContent = `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`;
-    });
-  }
+  initMapTouch();
   if (navigator.geolocation) {
     navigator.geolocation.watchPosition(pos => {
-      myLat = pos.coords.latitude; myLon = pos.coords.longitude; hasGps = true;
+      const first = !hasGps; hasGps = true;
+      myLat = pos.coords.latitude; myLon = pos.coords.longitude;
+      if (first) { mapLat = myLat; mapLon = myLon; }
       renderHeader(); renderMap();
     });
   }
-  renderAll();
-  connectRelays();
+  connectRelays(); renderAll();
 });
 </script>
 </body>
