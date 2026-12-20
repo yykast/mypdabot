@@ -1,0 +1,45 @@
+name: Build PNG Icon
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/make-icon.yml'
+permissions:
+  contents: write
+jobs:
+  icon:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate icon.png
+        run: |
+          python3 -c '
+          import zlib, struct, math
+          w = h = 512
+          rows = []
+          for y in range(h):
+            row = bytearray([0])
+            for x in range(w):
+              dx, dy = x - 256, y - 256
+              r = math.hypot(dx, dy)
+              ang = (math.degrees(math.atan2(dy, dx)) + 360) % 360
+              in_blade = 58 <= r <= 175 and ((240 <= ang <= 300) or (0 <= ang <= 60) or (120 <= ang <= 180))
+              in_border = (x < 24 or x >= 488 or y < 24 or y >= 488)
+              if r <= 38 or in_blade or in_border:
+                row.extend((207, 175, 112, 255))
+              else:
+                row.extend((16, 20, 19, 255))
+            rows.append(bytes(row))
+          raw = zlib.compress(b"".join(rows))
+          def chunk(t, d):
+            return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+          png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", raw) + chunk(b"IEND", b"")
+          open("icon.png", "wb").write(png)
+          '
+      - name: Commit icon.png
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add icon.png
+          git commit -m "Add 512x512 PNG icon" || exit 0
+          git push
