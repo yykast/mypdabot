@@ -142,7 +142,7 @@
     setTimeout(pushFrame, 2000);
     return full;
   }
-  async function onEvent(ev) {
+    async function onEvent(ev) {
     if (!ev || !ev.id || seen.has(ev.id)) return;
     seen.add(ev.id);
     const raw = await decRoom(ev.content || '');
@@ -168,7 +168,7 @@
     if (tp === 'MSG' || tp === 'GPS' || tp === 'VOICE') {
       if ((toRaw.toUpperCase() === 'ALL' || toMe) && !S.msgs.some(x => x.id === p.id)) {
         if (toMe && pk !== myPk && S.peers[pk]) S.peers[pk].unr = (S.peers[pk].unr || 0) + 1;
-S.msgs.push({
+        S.msgs.push({
           id: p.id, time, c: p.c, pk, f: p.f || 0, to: toMe ? myPk : 'ALL',
           rm: (p.rm || PUB_ROOM).toUpperCase(),
           m: tp === 'VOICE' ? `🎙 Радиопередача (${amt || 2} сек)` : p.m,
@@ -205,7 +205,7 @@ S.msgs.push({
     } else if (tp === 'QUEST_CANCEL') {
       const q = S.quests.find(x => x.id === p.ex);
       if (q) q.st = 3;
-          } else if (tp === 'TG_ACK' && p.ex) {
+    } else if (tp === 'TG_ACK' && p.ex) {
       const mObj = S.msgs.find(m => m.id === p.ex);
       if (mObj && !mObj.m.includes('[TG ✓]')) mObj.m += ' [TG ✓]';
     } else if (tp === 'NEWS') {
@@ -231,7 +231,7 @@ S.msgs.push({
     } else if (tp === 'EMISSION' && Date.now() - ts < 120000) {
       alert(`☢ ${p.tt}: ${p.m}`);
     }
-        save();
+    save();
     const tag = document.activeElement?.tagName;
     if (tab !== 4 && tag !== 'INPUT' && tag !== 'SELECT') {
       render();
@@ -299,6 +299,7 @@ S.msgs.push({
     document.getElementById('nav').innerHTML = names.map((n, i) => `<div class="p-btn ${tab === i ? 'p-act' : ''}" style="flex:1;padding:8px 2px;font-size:10px" data-t="${i}"><span>${n}</span></div>`).join('');
     document.querySelectorAll('#nav .p-btn').forEach(b => b.onclick = () => { tab = +b.dataset.t; render(); });
   }
+
   function drawMap() {
     const cvs = document.getElementById('mCvs');
     if (!cvs) return;
@@ -418,7 +419,7 @@ S.msgs.push({
       const inBar = netSub === 0
         ? `<div style="display:flex;gap:5px;margin-top:5px"><div class="p-btn" id="bLoc"><span>📍</span></div><div class="p-btn" id="bMic" style="border-color:#7fb069;color:#7fb069"><span>🎙</span></div><input class="p-inp" id="cInp" placeholder="${dmPeer === 'ALL' ? `В канал (${rmTitle})...` : `Лично для ${dmTitle}...`}"><div class="p-btn p-act" id="bSnd"><span>➤</span></div></div>`
         : '';
-scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px"><div style="display:flex;gap:5px;margin-bottom:5px"><div class="p-btn ${netSub === 0 ? 'p-act' : ''}" style="flex:1" data-s="0"><span>💬 ЧАТЫ</span></div><div class="p-btn ${netSub === 1 ? 'p-act' : ''}" style="flex:1" data-s="1"><span>📰 СВОДКА</span></div><div class="p-btn ${netSub === 2 ? 'p-act' : ''}" style="flex:1" data-s="2"><span>👥 КОНТАКТЫ</span></div></div>${netSub === 0 ? `<div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:5px">${chips}</div>${dmBar}${chBar}` : ''}<div id="cBox" style="flex:1;overflow-y:auto">${body}</div>${inBar}</div>`;
+      scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px"><div style="display:flex;gap:5px;margin-bottom:5px"><div class="p-btn ${netSub === 0 ? 'p-act' : ''}" style="flex:1" data-s="0"><span>💬 ЧАТЫ</span></div><div class="p-btn ${netSub === 1 ? 'p-act' : ''}" style="flex:1" data-s="1"><span>📰 СВОДКА</span></div><div class="p-btn ${netSub === 2 ? 'p-act' : ''}" style="flex:1" data-s="2"><span>👥 КОНТАКТЫ</span></div></div>${netSub === 0 ? `<div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:5px">${chips}</div>${dmBar}${chBar}` : ''}<div id="cBox" style="flex:1;overflow-y:auto">${body}</div>${inBar}</div>`;
       const cb = document.getElementById('cBox'); if (cb) cb.scrollTop = cb.scrollHeight;
       scr.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { netSub = +b.dataset.s; render(); });
       scr.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { dmPeer = 'ALL'; room = b.dataset.r; render(); });
@@ -482,7 +483,7 @@ scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padd
       };
       const bs = document.getElementById('bSnd'); if (bs) bs.onclick = () => sendFn(false);
       const bl = document.getElementById('bLoc'); if (bl) bl.onclick = () => sendFn(true);
-scr.querySelectorAll('[data-vb]').forEach(b => b.onclick = () => {
+      scr.querySelectorAll('[data-vb]').forEach(b => b.onclick = () => {
         const msg = S.msgs.find(x => x.id === b.dataset.vb);
         if (!msg || !msg.vb) return;
         const mime = msg.vb.startsWith('GkXf') ? 'audio/webm' : 'audio/mp4';
@@ -567,7 +568,7 @@ scr.querySelectorAll('[data-vb]').forEach(b => b.onclick = () => {
     } else {
       scr.innerHTML = `<div style="padding:6px;overflow-y:auto;height:100%"><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">🔐 ВХОД ПО ПОЗЫВНОМУ И ПАРОЛЮ</div><input class="p-inp" id="pCall" value="${S.call}" placeholder="Позывной" style="margin-bottom:6px"><input class="p-inp" id="pPass" type="password" value="${S.pass || ''}" placeholder="Пароль (мин. 4 символа)" style="margin-bottom:6px"><input class="p-inp" id="pHint" value="${S.hint || ''}" placeholder="Подсказка (необязательно)" style="margin-bottom:6px"><div class="p-btn p-act" id="pLogin"><span>🔑 ВОЙТИ / ЗАКРЕПИТЬ ПОЗЫВНОЙ</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">СТАТУС И ГРУППИРОВКА</div><select class="p-inp" id="pFac" style="margin-bottom:6px">${FACTIONS.map((f, i) => `<option value="${i}" ${S.fac === i ? 'selected' : ''}>${f.t}</option>`).join('')}</select><select class="p-inp" id="pSt" style="margin-bottom:6px">${STATUSES.map((s, i) => `<option value="${i}" ${S.st === i ? 'selected' : ''}>${s}</option>`).join('')}</select><div class="p-btn p-grn" id="pSave"><span>СОХРАНИТЬ СТАТУС</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold">БАЛАНС: ${S.ru} RU</div><div style="font-size:10px;color:#86948e;word-break:break-all;margin:5px 0">ID: ${getPub()}</div><div style="display:flex;gap:6px"><div class="p-btn" style="flex:1" id="pExp"><span>🔑 ЭКСПОРТ</span></div><div class="p-btn" style="flex:1" id="pImp"><span>📥 ИМПОРТ</span></div></div></div></div>`;
       document.getElementById('pLogin').onclick = async () => {
-                const call = (document.getElementById('pCall').value.trim() || '').toUpperCase().slice(0, 18);
+        const call = (document.getElementById('pCall').value.trim() || '').toUpperCase().slice(0, 18);
         const pass = document.getElementById('pPass').value.trim();
         const hint = document.getElementById('pHint').value.trim().slice(0, 40);
         if (!call || pass.length < 4) { alert('Укажите позывной и пароль (минимум 4 символа)'); return; }
@@ -588,13 +589,10 @@ scr.querySelectorAll('[data-vb]').forEach(b => b.onclick = () => {
         const k = (prompt('Вставьте приватный ключ (64 hex):') || '').trim().toLowerCase();
         if (/^[0-9a-f]{64}$/.test(k)) {
           const oldPub = getPub(); if (oldPub) S.wallets[oldPub] = S.ru;
-          S.priv = k;
-          const newPub = getPub().toLowerCase();
-          S.ru = S.wallets[newPub] ?? 0;
+          S.priv = k; const newPub = getPub().toLowerCase(); S.ru = S.wallets[newPub] ?? 0;
           const myOld = [...S.msgs].reverse().find(m => m.pk === newPub);
           if (myOld) { S.call = myOld.c; S.fac = myOld.f; }
-          save(); connect(); render();
-          alert(`✅ Ключ импортирован (${S.call}). Если позывной старый — укажите свой выше и нажмите «Сохранить».`);
+          save(); connect(); render(); alert(`✅ Ключ импортирован (${S.call})`);
         }
       };
     }
