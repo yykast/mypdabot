@@ -484,7 +484,6 @@
       const bs = document.getElementById('bSnd'); if (bs) bs.onclick = () => sendFn(false);
       const bl = document.getElementById('bLoc'); if (bl) bl.onclick = () => sendFn(true);
       scr.querySelectorAll('[data-vb]').forEach(b => b.onclick = () => {
-      scr.querySelectorAll('[data-vb]').forEach(b => b.onclick = () => {
         const item = S.msgs.find(x => x.id === b.dataset.vb);
         if (!item || !item.vb) return;
         const cleanB64 = item.vb.replace(/\s+/g, '');
