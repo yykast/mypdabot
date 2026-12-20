@@ -484,11 +484,14 @@
       const bs = document.getElementById('bSnd'); if (bs) bs.onclick = () => sendFn(false);
       const bl = document.getElementById('bLoc'); if (bl) bl.onclick = () => sendFn(true);
       scr.querySelectorAll('[data-vb]').forEach(b => b.onclick = () => {
-        const msg = S.msgs.find(x => x.id === b.dataset.vb);
-        if (!msg || !msg.vb) return;
-        const mime = msg.vb.startsWith('GkXf') ? 'audio/webm' : 'audio/mp4';
-        const au = new Audio(`data:${mime};base64,${msg.vb}`);
-        au.play().catch(() => alert('Не удалось воспроизвести аудио в этом браузере'));
+      scr.querySelectorAll('[data-vb]').forEach(b => b.onclick = () => {
+        const item = S.msgs.find(x => x.id === b.dataset.vb);
+        if (!item || !item.vb) return;
+        const cleanB64 = item.vb.replace(/\s+/g, '');
+        const rawBytes = Uint8Array.from(atob(cleanB64), ch => ch.charCodeAt(0));
+        const audioType = cleanB64.startsWith('GkXf') ? 'audio/webm' : 'audio/mp4';
+        const url = URL.createObjectURL(new Blob([rawBytes], { type: audioType }));
+        new Audio(url).play().catch(() => alert('Ошибка воспроизведения звука'));
       });
       const bmic = document.getElementById('bMic');
       if (bmic) {
@@ -503,7 +506,7 @@
           try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             const mime = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm';
-            rec = new MediaRecorder(stream, { mimeType: mime });
+            rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 24000 });
             chunks = []; t0 = Date.now();
             rec.ondataavailable = ev => { if (ev.data.size) chunks.push(ev.data); };
             rec.onstop = () => {
