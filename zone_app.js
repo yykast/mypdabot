@@ -11,8 +11,17 @@
   const cdn2 = 'https://cdn.jsdelivr.' + 'net/npm/nostr-tools@1.17.0/lib/nostr.bundle.js';
   const tgJs = 'https://telegram.' + 'org/js/telegram-web-app.js';
 
-  await load(cdn1) || await load(cdn2);
+    const okNostr = await load(cdn1) || await load(cdn2);
   await load(tgJs);
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+
+  if (!okNostr || !window.NostrTools) {
+    document.getElementById('hdr').innerHTML = '<div style="background:#3a1818;color:#ef5350;padding:10px;font:bold 12px monospace">⚠ ОШИБКА: Не удалось загрузить крипто-модуль Nostr. Проверьте интернет или отключите блокировщик.</div>';
+    return;
+  }
 
   const stEl = document.createElement('style');
   stEl.textContent = `
@@ -165,11 +174,15 @@
     const toRaw = (p.to || 'ALL').trim();
     const toMe = (toRaw.toLowerCase() === myPk) || (myUp && toRaw.toUpperCase() === myUp);
 
+    const fromMe = pk === myPk;
+    const isDmPkt = toRaw.toUpperCase() !== 'ALL';
+
     if (tp === 'MSG' || tp === 'GPS' || tp === 'VOICE') {
-      if ((toRaw.toUpperCase() === 'ALL' || toMe) && !S.msgs.some(x => x.id === p.id)) {
-        if (toMe && pk !== myPk && S.peers[pk]) S.peers[pk].unr = (S.peers[pk].unr || 0) + 1;
+      if ((!isDmPkt || toMe || fromMe) && !S.msgs.some(x => x.id === p.id)) {
+        if (toMe && !fromMe && S.peers[pk]) S.peers[pk].unr = (S.peers[pk].unr || 0) + 1;
+        const dmTarget = isDmPkt ? (fromMe ? toRaw.toLowerCase() : myPk) : 'ALL';
         S.msgs.push({
-          id: p.id, time, c: p.c, pk, f: p.f || 0, to: toMe ? myPk : 'ALL',
+          id: p.id, time, c: p.c, pk, f: p.f || 0, to: dmTarget,
           rm: (p.rm || PUB_ROOM).toUpperCase(),
           m: tp === 'VOICE' ? `🎙 Радиопередача (${amt || 2} сек)` : p.m,
           vb: tp === 'VOICE' ? (p.ex || '') : '',
@@ -240,17 +253,25 @@
     }
   }
 
+  let connGen = 0;
   async function connect() {
-    Object.values(sockets).forEach(ws => { try { ws.close(); } catch (_) {} });
+    const gen = ++connGen;
+    Object.values(sockets).forEach(ws => { try { ws.onclose = ws.onerror = null; ws.close(); } catch (_) {} });
     const since = Math.floor(Date.now() / 1000) - 86400;
     const sub = JSON.stringify(['REQ', 'zpda', { kinds: [KIND], since, limit: 250 }]);
     RELAYS.forEach(url => {
       const open = () => {
+        if (gen !== connGen) return;
         const ws = new WebSocket(url);
         sockets[url] = ws;
-        ws.onopen = () => { ws.send(sub); renderHdr(); };
-        ws.onclose = ws.onerror = () => { renderHdr(); setTimeout(open, 4000); };
+        ws.onopen = () => { if (gen === connGen) { ws.send(sub); renderHdr(); } else ws.close(); };
+        ws.onclose = ws.onerror = () => {
+          if (gen !== connGen) return;
+          renderHdr();
+          setTimeout(open, 4000);
+        };
         ws.onmessage = e => {
+          if (gen !== connGen) return;
           try { const a = JSON.parse(e.data); if (a[0] === 'EVENT' && a[2]) onEvent(a[2]); } catch (_) {}
         };
       };
@@ -410,11 +431,11 @@
       let body = '';
       if (netSub === 0) {
         const list = S.msgs.filter(m => dmPeer === 'ALL' ? (m.to === 'ALL' && m.rm === room) : (m.to !== 'ALL' && (m.pk === dmPeer || m.to === dmPeer)));
-        body = list.map(m => `<div class="p-card ${m.out ? 'out' : ''}"><div style="font-size:10px;font-weight:bold;color:${FACTIONS[m.f]?.c || '#cfaf70'}">${m.c} #${(m.pk || '').slice(-4).toUpperCase()} • ${m.time}</div>${m.vb ? `<div class="p-btn p-grn" style="margin-top:5px;display:inline-block" data-vb="${m.id}"><span>▶ СЛУШАТЬ РАЦИЮ (${m.vs} сек)</span></div>` : `<div style="margin-top:2px">${m.m}</div>`}${m.lat ? `<div style="color:#7fb069;font-size:10px">📍 ${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</div>` : ''}</div>`).join('');
+        body = list.map(m => `<div class="p-card ${m.out ? 'out' : ''}"><div style="font-size:10px;font-weight:bold;color:${FACTIONS[m.f]?.c || '#cfaf70'}">${esc(m.c)} #${esc((m.pk || '').slice(-4).toUpperCase())} • ${esc(m.time)}</div>${m.vb ? `<div class="p-btn p-grn" style="margin-top:5px;display:inline-block" data-vb="${esc(m.id)}"><span>▶ СЛУШАТЬ РАЦИЮ (${Number(m.vs) || 2} сек)</span></div>` : `<div style="margin-top:2px">${esc(m.m)}</div>`}${m.lat ? `<div style="color:#7fb069;font-size:10px">📍 ${Number(m.lat).toFixed(5)}, ${Number(m.lon).toFixed(5)}</div>` : ''}</div>`).join('');
       } else if (netSub === 1) {
-        body = S.news.map(n => `<div class="p-card"><div style="color:#cfaf70;font-weight:bold">[${n.time}] ${n.a}: ${n.tt}</div><div>${n.b}</div></div>`).join('');
+        body = S.news.map(n => `<div class="p-card"><div style="color:#cfaf70;font-weight:bold">[${esc(n.time)}] ${esc(n.a)}: ${esc(n.tt)}</div><div>${esc(n.b)}</div></div>`).join('');
       } else {
-        body = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().toLowerCase()).map(p => `<div class="p-card"><div style="font-weight:bold;color:${FACTIONS[p.f]?.c || '#fff'}">${p.c} #${p.pk.slice(-4).toUpperCase()} [${FACTIONS[p.f]?.t}] • ${STATUSES[p.st] || ''}</div><div class="p-btn p-grn" style="margin-top:5px" data-go="${p.pk}" data-nm="${p.c}"><span>💬 НАПИСАТЬ В ЛС</span></div></div>`).join('');
+        body = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().toLowerCase()).map(p => `<div class="p-card"><div style="font-weight:bold;color:${FACTIONS[p.f]?.c || '#fff'}">${esc(p.c)} #${esc(p.pk.slice(-4).toUpperCase())} [${FACTIONS[p.f]?.t}] • ${STATUSES[p.st] || ''}</div><div class="p-btn p-grn" style="margin-top:5px" data-go="${esc(p.pk)}" data-nm="${esc(p.c)}"><span>💬 НАПИСАТЬ В ЛС</span></div></div>`).join('');
       }
       const inBar = netSub === 0
         ? `<div style="display:flex;gap:5px;margin-top:5px"><div class="p-btn" id="bLoc"><span>📍</span></div><div class="p-btn" id="bMic" style="border-color:#7fb069;color:#7fb069"><span>🎙</span></div><input class="p-inp" id="cInp" placeholder="${dmPeer === 'ALL' ? `В канал (${rmTitle})...` : `Лично для ${dmTitle}...`}"><div class="p-btn p-act" id="bSnd"><span>➤</span></div></div>`
@@ -512,7 +533,7 @@
               stream.getTracks().forEach(t => t.stop());
               const sec = Math.max(1, Math.round((Date.now() - t0) / 1000));
               const blob = new Blob(chunks, { type: mime });
-              if (blob.size < 300 || blob.size > 48000) { if (blob.size > 48000) alert('Запись слишком длинная (макс. 8 сек)'); return; }
+              if (blob.size < 300 || blob.size > 24000) { if (blob.size > 24000) alert('Запись слишком длинная (макс. 6 сек)'); return; }
               const fr = new FileReader();
               fr.onloadend = async () => {
                 const b64 = String(fr.result || '').split(',')[1] || '';
@@ -527,7 +548,7 @@
             };
             rec.start();
             bmic.style.background = '#EF5350'; bmic.innerHTML = '<span>🔴</span>';
-            setTimeout(stopRec, 8000);
+            setTimeout(stopRec, 6000);
           } catch (_) { alert('Нет доступа к микрофону в браузере'); }
         };
         bmic.onpointerup = bmic.onpointerleave = stopRec;
