@@ -168,10 +168,12 @@
     if (tp === 'MSG' || tp === 'GPS' || tp === 'VOICE') {
       if ((toRaw.toUpperCase() === 'ALL' || toMe) && !S.msgs.some(x => x.id === p.id)) {
         if (toMe && pk !== myPk && S.peers[pk]) S.peers[pk].unr = (S.peers[pk].unr || 0) + 1;
-        S.msgs.push({
+S.msgs.push({
           id: p.id, time, c: p.c, pk, f: p.f || 0, to: toMe ? myPk : 'ALL',
           rm: (p.rm || PUB_ROOM).toUpperCase(),
-          m: tp === 'VOICE' ? `🎙 Радиопередача (${amt} сек)` : p.m,
+          m: tp === 'VOICE' ? `🎙 Радиопередача (${amt || 2} сек)` : p.m,
+          vb: tp === 'VOICE' ? (p.ex || '') : '',
+          vs: tp === 'VOICE' ? (amt || 2) : 0,
           out: pk === myPk, lat: p.lat, lon: p.lon
         });
       }
@@ -407,14 +409,14 @@
       let body = '';
       if (netSub === 0) {
         const list = S.msgs.filter(m => dmPeer === 'ALL' ? (m.to === 'ALL' && m.rm === room) : (m.to !== 'ALL' && (m.pk === dmPeer || m.to === dmPeer)));
-        body = list.map(m => `<div class="p-card ${m.out ? 'out' : ''}"><div style="font-size:10px;font-weight:bold;color:${FACTIONS[m.f]?.c || '#cfaf70'}">${m.c} #${(m.pk || '').slice(-4).toUpperCase()} • ${m.time}</div><div style="margin-top:2px">${m.m}</div>${m.lat ? `<div style="color:#7fb069;font-size:10px">📍 ${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</div>` : ''}</div>`).join('');
+        body = list.map(m => `<div class="p-card ${m.out ? 'out' : ''}"><div style="font-size:10px;font-weight:bold;color:${FACTIONS[m.f]?.c || '#cfaf70'}">${m.c} #${(m.pk || '').slice(-4).toUpperCase()} • ${m.time}</div>${m.vb ? `<div class="p-btn p-grn" style="margin-top:5px;display:inline-block" data-vb="${m.id}"><span>▶ СЛУШАТЬ РАЦИЮ (${m.vs} сек)</span></div>` : `<div style="margin-top:2px">${m.m}</div>`}${m.lat ? `<div style="color:#7fb069;font-size:10px">📍 ${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</div>` : ''}</div>`).join('');
       } else if (netSub === 1) {
         body = S.news.map(n => `<div class="p-card"><div style="color:#cfaf70;font-weight:bold">[${n.time}] ${n.a}: ${n.tt}</div><div>${n.b}</div></div>`).join('');
       } else {
         body = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().toLowerCase()).map(p => `<div class="p-card"><div style="font-weight:bold;color:${FACTIONS[p.f]?.c || '#fff'}">${p.c} #${p.pk.slice(-4).toUpperCase()} [${FACTIONS[p.f]?.t}] • ${STATUSES[p.st] || ''}</div><div class="p-btn p-grn" style="margin-top:5px" data-go="${p.pk}" data-nm="${p.c}"><span>💬 НАПИСАТЬ В ЛС</span></div></div>`).join('');
       }
       const inBar = netSub === 0
-        ? `<div style="display:flex;gap:5px;margin-top:5px"><div class="p-btn" id="bLoc"><span>📍</span></div><input class="p-inp" id="cInp" placeholder="${dmPeer === 'ALL' ? `В канал (${rmTitle})...` : `Лично для ${dmTitle}...`}"><div class="p-btn p-act" id="bSnd"><span>➤</span></div></div>`
+        ? `<div style="display:flex;gap:5px;margin-top:5px"><div class="p-btn" id="bLoc"><span>📍</span></div><div class="p-btn" id="bMic" style="border-color:#7fb069;color:#7fb069"><span>🎙</span></div><input class="p-inp" id="cInp" placeholder="${dmPeer === 'ALL' ? `В канал (${rmTitle})...` : `Лично для ${dmTitle}...`}"><div class="p-btn p-act" id="bSnd"><span>➤</span></div></div>`
         : '';
 scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px"><div style="display:flex;gap:5px;margin-bottom:5px"><div class="p-btn ${netSub === 0 ? 'p-act' : ''}" style="flex:1" data-s="0"><span>💬 ЧАТЫ</span></div><div class="p-btn ${netSub === 1 ? 'p-act' : ''}" style="flex:1" data-s="1"><span>📰 СВОДКА</span></div><div class="p-btn ${netSub === 2 ? 'p-act' : ''}" style="flex:1" data-s="2"><span>👥 КОНТАКТЫ</span></div></div>${netSub === 0 ? `<div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:5px">${chips}</div>${dmBar}${chBar}` : ''}<div id="cBox" style="flex:1;overflow-y:auto">${body}</div>${inBar}</div>`;
       const cb = document.getElementById('cBox'); if (cb) cb.scrollTop = cb.scrollHeight;
@@ -480,6 +482,53 @@ scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padd
       };
       const bs = document.getElementById('bSnd'); if (bs) bs.onclick = () => sendFn(false);
       const bl = document.getElementById('bLoc'); if (bl) bl.onclick = () => sendFn(true);
+scr.querySelectorAll('[data-vb]').forEach(b => b.onclick = () => {
+        const msg = S.msgs.find(x => x.id === b.dataset.vb);
+        if (!msg || !msg.vb) return;
+        const mime = msg.vb.startsWith('GkXf') ? 'audio/webm' : 'audio/mp4';
+        const au = new Audio(`data:${mime};base64,${msg.vb}`);
+        au.play().catch(() => alert('Не удалось воспроизвести аудио в этом браузере'));
+      });
+      const bmic = document.getElementById('bMic');
+      if (bmic) {
+        let rec = null, chunks = [], t0 = 0;
+        const stopRec = () => {
+          if (!rec || rec.state !== 'recording') return;
+          bmic.style.background = '#202825'; bmic.innerHTML = '<span>🎙</span>';
+          rec.stop();
+        };
+        bmic.onpointerdown = async e => {
+          e.preventDefault();
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const mime = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm';
+            rec = new MediaRecorder(stream, { mimeType: mime });
+            chunks = []; t0 = Date.now();
+            rec.ondataavailable = ev => { if (ev.data.size) chunks.push(ev.data); };
+            rec.onstop = () => {
+              stream.getTracks().forEach(t => t.stop());
+              const sec = Math.max(1, Math.round((Date.now() - t0) / 1000));
+              const blob = new Blob(chunks, { type: mime });
+              if (blob.size < 300 || blob.size > 48000) { if (blob.size > 48000) alert('Запись слишком длинная (макс. 8 сек)'); return; }
+              const fr = new FileReader();
+              fr.onloadend = async () => {
+                const b64 = String(fr.result || '').split(',')[1] || '';
+                if (!b64) return;
+                const isDm = dmPeer !== 'ALL';
+                const pkt = await sendPkt({ tp: 'VOICE', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, ex: b64, amt: sec });
+                if (!pkt) return;
+                S.msgs.push({ id: pkt.id, time: new Date().toTimeString().slice(0, 5), c: S.call, pk: getPub().toLowerCase(), f: S.fac, to: isDm ? dmPeer : 'ALL', rm: pkt.rm, m: pkt.m, vb: b64, vs: sec, out: true });
+                save(); render();
+              };
+              fr.readAsDataURL(blob);
+            };
+            rec.start();
+            bmic.style.background = '#EF5350'; bmic.innerHTML = '<span>🔴</span>';
+            setTimeout(stopRec, 8000);
+          } catch (_) { alert('Нет доступа к микрофону в браузере'); }
+        };
+        bmic.onpointerup = bmic.onpointerleave = stopRec;
+      }
     } else if (tab === 2) {
       const stN = ['ДОСТУПНО', 'В РАБОТЕ', 'ВЫПОЛНЕНО', 'ПРОВАЛЕНО'];
       const html = S.quests.length ? S.quests.map(q => {
