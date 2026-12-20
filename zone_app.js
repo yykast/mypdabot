@@ -137,7 +137,9 @@
     ev.sig = window.NostrTools.getSignature(ev, S.priv);
     seen.add(ev.id);
     const frame = JSON.stringify(['EVENT', ev]);
-    Object.values(sockets).forEach(ws => { if (ws.readyState === 1) ws.send(frame); });
+    const pushFrame = () => Object.values(sockets).forEach(ws => { if (ws.readyState === 1) ws.send(frame); });
+    pushFrame();
+    setTimeout(pushFrame, 2000);
     return full;
   }
   async function onEvent(ev) {
@@ -201,6 +203,9 @@
     } else if (tp === 'QUEST_CANCEL') {
       const q = S.quests.find(x => x.id === p.ex);
       if (q) q.st = 3;
+          } else if (tp === 'TG_ACK' && p.ex) {
+      const mObj = S.msgs.find(m => m.id === p.ex);
+      if (mObj && !mObj.m.includes('[TG ✓]')) mObj.m += ' [TG ✓]';
     } else if (tp === 'NEWS') {
       S.news.unshift({ time, a: p.c, tt: p.tt, b: p.m });
     } else if (tp === 'TX' && toMe && amt > 0) {
