@@ -178,6 +178,7 @@
           vb: tp === 'VOICE' ? (p.ex || '') : '', vs: tp === 'VOICE' ? (amt || 2) : 0,
           out: fromMe, lat: p.lat, lon: p.lon
         });
+        if (tp === "VOICE" && window.ZPDA_RADIO) ZPDA_RADIO.playVoice(p.ex || "", true);
       }
     } else if (tp === 'ACK' && toMe && p.ex) {
       const mObj = S.msgs.find(m => m.id === p.ex);
@@ -371,8 +372,9 @@
   function renderHdr() {
     const ok = Object.values(sockets).filter(w => w.readyState === 1).length;
     const hackBar = activeHack ? `<div style="background:#b71c1c;color:#fff;padding:6px 10px;display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:bold"><span>${activeHack.isAttacker ? `⚡ ВЗЛОМ ${esc(activeHack.peerCall)}: ${activeHack.sec}с` : `⚠️ ВЗЛОМ ОТ ${esc(activeHack.peerCall)}: ${activeHack.sec}с!`}</span>${activeHack.isAttacker ? '' : '<div class="p-btn p-act" id="bAbortHack" style="padding:4px 8px"><span>СБРОС</span></div>'}</div>` : '';
-    document.getElementById('hdr').innerHTML = `<div style="background:#181e1c;padding:7px 10px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #3c4844"><div><div style="font-weight:bold;font-size:13px">[ ${esc(S.call)}${isAdmin(getPub()) ? ' [ШТАБ]' : ''} ]</div><div style="font-size:10px;color:#86948e">${FACTIONS[S.fac]?.t || ''} • ${STATUSES[S.st] || ''} • ${S.ru} RU</div></div><div class="p-btn ${ok > 0 ? 'p-grn' : ''}" id="btnPing"><span>${ok > 0 ? `🌐 ${ok}/4` : '🟡 ПОИСК'}</span></div></div>${hackBar}`;
+    document.getElementById('hdr').innerHTML = `<div style="background:#181e1c;padding:7px 10px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #3c4844"><div><div style="font-weight:bold;font-size:13px">[ ${esc(S.call)}${isAdmin(getPub()) ? ' [ШТАБ]' : ''} ]</div><div style="font-size:10px;color:#86948e">${FACTIONS[S.fac]?.t || ''} • ${STATUSES[S.st] || ''} • ${S.ru} RU</div></div><div class="p-btn" id="btnSet" style="margin-right:4px"><span>⚙</span></div><div class="p-btn ${ok > 0 ? "p-grn" : ""}" id="btnPing"><span>${ok > 0 ? `🌐 ${ok}/4` : '🟡 ПОИСК'}</span></div></div>${hackBar}`;
     document.getElementById('btnPing').onclick = connect;
+  const bset = document.getElementById("btnSet"); if (bset) bset.onclick = () => { if (window.ZPDA_RADIO) ZPDA_RADIO.openSettingsModal(); };
     const bab = document.getElementById('bAbortHack');
     if (bab && activeHack) bab.onclick = () => {
       const h = activeHack; activeHack = null;
@@ -603,72 +605,15 @@
       };
       const bs = document.getElementById('bSnd'); if (bs) bs.onclick = () => sendFn(false);
       const bl = document.getElementById('bLoc'); if (bl) bl.onclick = () => sendFn(true);
-      scr.querySelectorAll('[data-vb]').forEach(b => b.onclick = () => {
+      scr.querySelectorAll("[data-vb]").forEach(b => b.onclick = () => {
         const item = S.msgs.find(x => x.id === b.dataset.vb); if (!item || !item.vb) return;
-        const cleanB64 = item.vb.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
-        const rawBytes = Uint8Array.from(atob(cleanB64), ch => ch.charCodeAt(0));
-        const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus'
-              : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4');
-        const url = URL.createObjectURL(new Blob([rawBytes], { type: mime }));
-        let au = document.getElementById('pdaAudio');
-        if (!au) { au = document.createElement('audio'); au.id = 'pdaAudio'; au.setAttribute('playsinline', ''); document.body.appendChild(au); }
-        au.pause(); au.src = url;
-        au.play().catch(err => alert('Ошибка воспроизведения: ' + (err?.message || mime)));
+        const card = b.closest(".p-card");
+        if (card && window.ZPDA_RADIO) ZPDA_RADIO.showPlayerIn(card, item.vb);
       });
-      const bmic = document.getElementById('bMic');
+      const bmic = document.getElementById("bMic");
       if (bmic) {
-        let rec = null, chunks = [], t0 = 0, holding = false, micReady = false;
-        const stopRec = () => {
-          holding = false;
-          if (rec && rec.state === 'recording') {
-            bmic.style.background = '#202825'; bmic.innerHTML = '<span>🎙</span>';
-            rec.stop();
-          }
-        };
-        bmic.onpointerdown = async e => {
-          e.preventDefault();
-          if (!micReady) {
-            try {
-              const st = await navigator.mediaDevices.getUserMedia({ audio: true });
-              st.getTracks().forEach(t => t.stop());
-              micReady = true;
-              bmic.style.borderColor = '#cfaf70'; bmic.style.color = '#cfaf70';
-              const inp = document.getElementById('cInp');
-              if (inp) inp.placeholder = 'Микрофон готов — зажмите 🎙 для эфира...';
-            } catch (_) { alert('Нет доступа к микрофону'); }
-            return;
-          }
-          holding = true;
-          try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            if (!holding) { stream.getTracks().forEach(t => t.stop()); return; }
-            const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus'
-              : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4');
-            rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 16000 });
-            chunks = []; t0 = Date.now();
-            rec.ondataavailable = ev => { if (ev.data.size) chunks.push(ev.data); };
-            rec.onstop = () => {
-              stream.getTracks().forEach(t => t.stop());
-              const sec = Math.max(1, Math.min(6, Math.round((Date.now() - t0) / 1000)));
-              const blob = new Blob(chunks, { type: mime });
-              if (blob.size < 300 || blob.size > 24000) return;
-              const fr = new FileReader();
-              fr.onloadend = async () => {
-                const b64 = String(fr.result || '').split(',')[1] || ''; if (!b64) return;
-                const isDm = dmPeer !== 'ALL';
-                const pkt = await sendPkt({ tp: 'VOICE', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, ex: b64, amt: sec });
-                if (!pkt) return;
-                S.msgs.push({ id: pkt.id, time: new Date().toTimeString().slice(0, 5), c: S.call, pk: getPub().toLowerCase(), f: S.fac, to: isDm ? dmPeer : 'ALL', rm: pkt.rm, m: pkt.m, vb: b64, vs: sec, out: true });
-                save(); render();
-              };
-              fr.readAsDataURL(blob);
-            };
-            rec.start();
-            bmic.style.background = '#EF5350'; bmic.innerHTML = '<span>🔴</span>';
-            setTimeout(stopRec, 5500);
-          } catch (_) { holding = false; micReady = false; }
-        };
-        bmic.onpointerup = bmic.onpointerleave = bmic.onpointercancel = stopRec;
+        bmic.onpointerdown = e => { e.preventDefault(); if (window.ZPDA_RADIO) ZPDA_RADIO.handleMicDown(bmic, (b64, sec) => { const isDm = dmPeer !== "ALL"; sendPkt({ tp: "VOICE", to: isDm ? dmPeer.toUpperCase() : "ALL", rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, ex: b64, amt: sec }).then(pkt => { if (!pkt) return; S.msgs.push({ id: pkt.id, time: new Date().toTimeString().slice(0,5), c: S.call, pk: getPub().toLowerCase(), f: S.fac, to: isDm ? dmPeer : "ALL", rm: pkt.rm, m: pkt.m, vb: b64, vs: sec, out: true }); save(); render(); }); }); };
+        bmic.onpointerup = bmic.onpointerleave = bmic.onpointercancel = () => { if (window.ZPDA_RADIO) ZPDA_RADIO.handleMicUp(bmic); };
       }
 
       if (keepFocus) {
