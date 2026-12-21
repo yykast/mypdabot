@@ -718,10 +718,13 @@
 
   const startGps = () => {
     if (!navigator.geolocation) return;
-    navigator.geolocation.watchPosition(pos => {
+    const ok = pos => {
       myLat = pos.coords.latitude; myLon = pos.coords.longitude;
       if (!hasGps) { mapLat = myLat; mapLon = myLon; hasGps = true; if (tab === 0) drawMap(); }
-    }, () => {}, { enableHighAccuracy: true, maximumAge: 15000 });
+    };
+    const err = e => { console.warn("GPS error:", e && e.code, e && e.message); };
+    navigator.geolocation.getCurrentPosition(ok, err, { enableHighAccuracy: true, maximumAge: 15000, timeout: 10000 });
+    navigator.geolocation.watchPosition(ok, err, { enableHighAccuracy: true, maximumAge: 15000 });
   };
 
   const checkPermsAndBoot = async () => {
