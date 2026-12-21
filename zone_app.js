@@ -464,6 +464,7 @@
     renderHdr(); renderNav();
     const scr = document.getElementById('scr'), myAdm = isAdmin(getPub());
     if (tab === 0) {
+      if (!hasGps) startGps();
       scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px"><span style="color:#cfaf70;font-size:11px">${mapLat.toFixed(5)}, ${mapLon.toFixed(5)}</span><div class="p-btn" id="bMe"><span>◎ Я</span></div></div><div style="flex:1;position:relative;border:1px solid #3c4844;border-radius:5px;overflow:hidden;touch-action:none" id="mBox"><canvas id="mCvs" style="width:100%;height:100%;display:block"></canvas><div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#cfaf70;font-size:22px;pointer-events:none">+</div><div style="position:absolute;right:8px;bottom:8px;display:flex;flex-direction:column;gap:5px"><button id="zIn" style="width:32px;height:32px;background:#181e1c;border:1px solid #cfaf70;color:#cfaf70;font-size:18px">+</button><button id="zOut" style="width:32px;height:32px;background:#181e1c;border:1px solid #cfaf70;color:#cfaf70;font-size:18px">−</button></div><div id="mPop" style="position:absolute;left:8px;right:48px;bottom:8px;background:#181e1c;border:1px solid #cfaf70;padding:7px;border-radius:5px;display:none"></div></div><div style="display:flex;gap:6px;margin-top:6px"><div class="p-btn p-grn" style="flex:1" id="bGps"><span>📍 МАЯК В СЕТЬ</span></div><div class="p-btn p-act" style="flex:1" id="bPin"><span>📌 МЕТКА НА КАРТУ</span></div></div></div>`;
       drawMap();
       document.getElementById('bMe').onclick = () => { mapLat = myLat; mapLon = myLon; mapZoom = 16; render(); };
@@ -711,39 +712,14 @@
   };
 
   const checkPermsAndBoot = async () => {
-    let geoState = 'prompt', micState = 'prompt';
     try {
       if (navigator.permissions?.query) {
-        const g = await navigator.permissions.query({ name: 'geolocation' }).catch(() => null);
-        const m = await navigator.permissions.query({ name: 'microphone' }).catch(() => null);
-        if (g) geoState = g.state;
-        if (m) micState = m.state;
+        const g = await navigator.permissions.query({ name: "geolocation" }).catch(() => null);
+        if (g && g.state === "granted") startGps();
       }
     } catch (_) {}
-
-    if (geoState === 'granted') startGps();
-    if ((geoState === 'granted' && micState === 'granted') || localStorage.getItem('zpda_perms_done') === '1') {
-      render();
-      return;
-    }
-
-    document.getElementById('scr').innerHTML = `<div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;padding:20px;text-align:center"><div class="p-card" style="max-width:340px;border-color:#cfaf70;padding:16px"><div style="color:#cfaf70;font-weight:bold;font-size:14px;margin-bottom:8px">📡 ИНИЦИАЛИЗАЦИЯ КПК</div><div style="font-size:11px;color:#dce3df;margin-bottom:14px;line-height:1.4">Для работы радара и голосовой рации разрешите доступ к геолокации и микрофону. Запрос появится один раз.</div><div class="p-btn p-grn" id="bGrantAll" style="margin-bottom:8px;padding:10px"><span>⚡ РАЗРЕШИТЬ GPS И РАЦИЮ</span></div><div class="p-btn" id="bSkipPerm" style="padding:7px;font-size:10px"><span>ПРОПУСТИТЬ (ТОЛЬКО ЧАТ)</span></div></div></div>`;
-    renderHdr(); renderNav();
-    document.getElementById('bGrantAll').onclick = async () => {
-      try {
-        const st = await navigator.mediaDevices.getUserMedia({ audio: true });
-        st.getTracks().forEach(t => t.stop());
-      } catch (_) {}
-      startGps();
-      localStorage.setItem('zpda_perms_done', '1');
-      render();
-    };
-    document.getElementById('bSkipPerm').onclick = () => {
-      localStorage.setItem('zpda_perms_done', '1');
-      render();
-    };
+    render();
   };
-
   await checkPermsAndBoot();
   const loadScript = (u, ms = 4500) => new Promise(r => {
     const s = document.createElement('script'); let done = false;
