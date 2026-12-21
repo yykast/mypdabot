@@ -231,14 +231,16 @@ const dmTarget = isDmPkt ? (fromMe ? toRaw.toLowerCase() : myPk) : 'ALL';
     const tag = document.activeElement?.tagName;
     if (tab !== 4 && tag !== 'INPUT' && tag !== 'SELECT') render(); else renderHdr();
   }
-
-  function connect() {
+async function connect() {
     if (!window.NostrTools) return;
     const gen = ++connGen;
     Object.values(sockets).forEach(ws => { try { ws.onclose = ws.onerror = null; ws.close(); } catch (_) {} });
     const since = Math.floor(Date.now() / 1000) - 21600;
-    const sub = JSON.stringify(['REQ', 'zpda', { kinds: [KIND], since, limit: 100 }]);
-    RELAYS.forEach(url => {
+    const tags = [await roomTag(PUB_ROOM)];
+    for (const r of S.rooms) tags.push(await roomTag(r.code));
+    const sub = JSON.stringify(['REQ', 'zpda', { kinds: [KIND], '#t': tags, since, limit: 120 }]);
+
+  RELAYS.forEach(url => {
       const open = () => {
         if (gen !== connGen) return;
         const ws = new WebSocket(url); sockets[url] = ws;
@@ -248,8 +250,7 @@ const dmTarget = isDmPkt ? (fromMe ? toRaw.toLowerCase() : myPk) : 'ALL';
       };
       open();
     });
-  }
-
+}
   setInterval(() => {
     if (activeHack) {
       activeHack.sec--;
@@ -458,31 +459,55 @@ body = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().
       };
       const bs = document.getElementById('bSnd'); if (bs) bs.onclick = () => sendFn(false);
       const bl = document.getElementById('bLoc'); if (bl) bl.onclick = () => sendFn(true);
-    scr.querySelectorAll('[data-vb]').forEach(el => el.onclick = () => {
-      const msg = S.msgs.find(i => i.id === el.dataset.vb); if (!msg?.vb) return;
-      if (curBtn === el && curAudio && !curAudio.paused) { curAudio.pause(); el.innerHTML = '<span>▶ СЛУШАТЬ</span>'; return; }
-      if (curAudio) { curAudio.pause(); if (curBtn) curBtn.innerHTML = '<span>▶ СЛУШАТЬ</span>'; }
-      const rawAudio = msg.vb.replace(/\s+/g, '');
-      const mimeType = rawAudio.startsWith('GkXf') ? 'audio/webm' : 'audio/mp4';
-      curAudio = new Audio(`data:${mimeType};base64,${rawAudio}`); curBtn = el; el.innerHTML = '<span>⏸ ПАУЗА</span>'; curAudio.onended = () => { el.innerHTML = '<span>▶ СЛУШАТЬ</span>'; }; curAudio.play();
-    });
-    const micEl = document.getElementById('bMic');
-    if (micEl) {
-      let rObj = null, sObj = null, tmr = null;
-      micEl.onclick = async () => {
-        if (rObj?.state === 'recording') { clearTimeout(tmr); rObj.stop(); return; }
-        const rmSnap = room, dmSnap = dmPeer, tBeg = Date.now(), buf = [];
-        try {
-          sObj = await navigator.mediaDevices.getUserMedia({ audio: true });
-          const tp = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm';
-          rObj = new MediaRecorder(sObj, { mimeType: tp, audioBitsPerSecond: 24000 });
-          rObj.ondataavailable = e => e.data.size && buf.push(e.data);
-          rObj.onstop = () => { sObj.getTracks().forEach(t => t.stop()); micEl.style.background = '#202825'; micEl.innerHTML = '<span>🎙</span>'; const rd = new FileReader(); rd.onloadend = async () => { const b64 = String(rd.result || '').split(',')[1]; if (!b64) return; const sec = Math.max(1, Math.round((Date.now() - tBeg) / 1000)); const pkt = await sendPkt({ tp: 'VOICE', to: dmSnap !== 'ALL' ? dmSnap.toUpperCase() : 'ALL', rm: dmSnap !== 'ALL' ? PUB_ROOM : rmSnap, m: `🎙 Радио (${sec} с)`, ex: b64, amt: sec }); if (pkt) { S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: getPub().toLowerCase(), f: S.fac, to: dmSnap, rm: pkt.rm, m: pkt.m, vb: b64, vs: sec, out: true }); save(); render(); } }; rd.readAsDataURL(new Blob(buf, { type: tp })); };
-          rObj.start(); micEl.style.background = '#EF5350'; micEl.innerHTML = '<span>⏹</span>';
-          tmr = setTimeout(() => rObj?.state === 'recording' && rObj.stop(), 6000);
-        } catch (_) { alert('Нет доступа к микрофону'); }
-      };
-    }
+      scr.querySelectorAll('[data-vb]').forEach(b => b.onclick = () => {
+        const item = S.msgs.find(x => x.id === b.dataset.vb); if (!item || !item.vb) return;
+        const cleanB64 = item.vb.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+        const rawBytes = Uint8Array.from(atob(cleanB64), ch => ch.charCodeAt(0));
+        const mime = cleanB64.startsWith('GkXf') ? 'audio/webm' : (cleanB64.startsWith('T2dn') ? 'audio/ogg' : 'audio/mp4');
+        const url = URL.createObjectURL(new Blob([rawBytes], { type: mime }));
+        let au = document.getElementById('pdaAudio');
+        if (!au) { au = document.createElement('audio'); au.id = 'pdaAudio'; au.setAttribute('playsinline', ''); document.body.appendChild(au); }
+        au.pause(); au.src = url;
+        au.play().catch(err => alert('Ошибка воспроизведения: ' + (err?.message || mime)));
+      });
+      const bmic = document.getElementById('bMic');
+      if (bmic) {
+        let rec = null, chunks = [], t0 = 0, holding = false;
+        const stopRec = () => {
+          holding = false;
+          if (rec && rec.state === 'recording') { bmic.style.background = '#202825'; bmic.innerHTML = '<span>🎙</span>'; rec.stop(); }
+        };
+        bmic.onpointerdown = async e => {
+          e.preventDefault();
+          holding = true;
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (!holding) { stream.getTracks().forEach(t => t.stop()); return; }
+            const mime = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm';
+            rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 16000 });
+            chunks = []; t0 = Date.now();
+            rec.ondataavailable = ev => { if (ev.data.size) chunks.push(ev.data); };
+            rec.onstop = () => {
+              stream.getTracks().forEach(t => t.stop());
+              const sec = Math.max(1, Math.min(6, Math.round((Date.now() - t0) / 1000))), blob = new Blob(chunks, { type: mime });
+              if (blob.size < 300 || blob.size > 24000) { if (blob.size > 24000) alert('Слишком длинно (макс. 5 сек)'); return; }
+              const fr = new FileReader();
+              fr.onloadend = async () => {
+                const b64 = String(fr.result || '').split(',')[1] || ''; if (!b64) return;
+                const isDm = dmPeer !== 'ALL';
+                const pkt = await sendPkt({ tp: 'VOICE', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, ex: b64, amt: sec });
+                if (!pkt) return;
+                S.msgs.push({ id: pkt.id, time: new Date().toTimeString().slice(0, 5), c: S.call, pk: getPub().toLowerCase(), f: S.fac, to: isDm ? dmPeer : 'ALL', rm: pkt.rm, m: pkt.m, vb: b64, vs: sec, out: true });
+                save(); render();
+              };
+              fr.readAsDataURL(blob);
+            };
+            rec.start(); bmic.style.background = '#EF5350'; bmic.innerHTML = '<span>🔴</span>'; setTimeout(stopRec, 5500);
+          } catch (_) { holding = false; alert('Разрешите микрофон в браузере'); }
+        };
+        bmic.onpointerup = bmic.onpointerleave = bmic.onpointercancel = stopRec;
+      }
+
     } else if (tab === 2) {
       const stN = ['ДОСТУПНО', 'В РАБОТЕ', 'ВЫПОЛНЕНО', 'ПРОВАЛЕНО'];
       const html = S.quests.length ? S.quests.map(q => {
@@ -547,22 +572,49 @@ body = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().
       };
     }
   }
-
-  render();
-  fetch('wiki.json?t=' + Date.now()).then(r => r.ok ? r.json() : null).then(arr => {
-    if (Array.isArray(arr) && arr.length) {
-      S.wiki = [...arr, ...S.wiki.filter(w => !arr.some(x => x.title === w.title))];
-      save(); if (tab === 3) render();
-    }
-  }).catch(() => {});
-
-  if (navigator.geolocation) {
+  const startGps = () => {
+    if (!navigator.geolocation) return;
     navigator.geolocation.watchPosition(pos => {
       myLat = pos.coords.latitude; myLon = pos.coords.longitude;
       if (!hasGps) { mapLat = myLat; mapLon = myLon; hasGps = true; if (tab === 0) drawMap(); }
     }, () => {}, { enableHighAccuracy: true, maximumAge: 15000 });
-  }
+  };
 
+  const checkPermsAndBoot = async () => {
+    let geoState = 'prompt', micState = 'prompt';
+    try {
+      if (navigator.permissions?.query) {
+        const g = await navigator.permissions.query({ name: 'geolocation' }).catch(() => null);
+        const m = await navigator.permissions.query({ name: 'microphone' }).catch(() => null);
+        if (g) geoState = g.state;
+        if (m) micState = m.state;
+      }
+    } catch (_) {}
+
+    if (geoState === 'granted') startGps();
+    if ((geoState === 'granted' && micState === 'granted') || localStorage.getItem('zpda_perms_done') === '1') {
+      render();
+      return;
+    }
+
+    document.getElementById('scr').innerHTML = `<div style="display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;padding:20px;text-align:center"><div class="p-card" style="max-width:340px;border-color:#cfaf70;padding:16px"><div style="color:#cfaf70;font-weight:bold;font-size:14px;margin-bottom:8px">📡 ИНИЦИАЛИЗАЦИЯ КПК</div><div style="font-size:11px;color:#dce3df;margin-bottom:14px;line-height:1.4">Для работы радара и голосовой рации разрешите доступ к геолокации и микрофону. Запрос появится один раз.</div><div class="p-btn p-grn" id="bGrantAll" style="margin-bottom:8px;padding:10px"><span>⚡ РАЗРЕШИТЬ GPS И РАЦИЮ</span></div><div class="p-btn" id="bSkipPerm" style="padding:7px;font-size:10px"><span>ПРОПУСТИТЬ (ТОЛЬКО ЧАТ)</span></div></div></div>`;
+    renderHdr(); renderNav();
+    document.getElementById('bGrantAll').onclick = async () => {
+      try {
+        const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+        st.getTracks().forEach(t => t.stop());
+      } catch (_) {}
+      startGps();
+      localStorage.setItem('zpda_perms_done', '1');
+      render();
+    };
+    document.getElementById('bSkipPerm').onclick = () => {
+      localStorage.setItem('zpda_perms_done', '1');
+      render();
+    };
+  };
+
+  await checkPermsAndBoot();
   const loadScript = (u, ms = 4500) => new Promise(r => {
     const s = document.createElement('script'); let done = false;
     const fin = ok => { if (!done) { done = true; r(ok); } };
