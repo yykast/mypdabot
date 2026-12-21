@@ -50,6 +50,7 @@
   let tab = 0, netSub = 0, room = PUB_ROOM, dmPeer = 'ALL', dmTitle = '', wikiCat = 'ВСЕ';
   let myLat = 55.0120, myLon = 36.4650, hasGps = false, mapLat = 55.0120, mapLon = 36.4650, mapZoom = 14;
   let activeHack = null, connGen = 0;
+  let curAudio = null, curBtn = null;
   const sockets = {}, seen = new Set(), tiles = new Map(), hits = [];
 
   const sha = async txt => {
@@ -148,7 +149,7 @@
         if (toMe && !fromMe && S.peers[pk]) S.peers[pk].unr = (S.peers[pk].unr || 0) + 1;
         const dmTarget = isDmPkt ? (fromMe ? toRaw.toLowerCase() : myPk) : 'ALL';
         S.msgs.push({
-          id: p.id, time, c: p.c, pk, f: p.f || 0, to: dmTarget, adm,
+          id: p.id, ts, time, c: p.c || 'НЕИЗВЕСТНЫЙ', pk, f: p.f || 0, to: dmTarget, adm,
           rm: (p.rm || PUB_ROOM).toUpperCase(),
           m: tp === 'VOICE' ? `🎙 Радиопередача (${amt || 2} сек)` : p.m,
           vb: tp === 'VOICE' ? (p.ex || '') : '', vs: tp === 'VOICE' ? (amt || 2) : 0,
@@ -382,7 +383,7 @@
       const chBar = (netSub === 0 && dmPeer === 'ALL' && room !== PUB_ROOM) ? `<div class="p-card" style="display:flex;justify-content:space-between;align-items:center;border-color:#cfaf70;background:#222018;gap:4px"><span style="color:#cfaf70;font-weight:bold;font-size:11px;flex:1">🔒 ${esc(rmTitle)} [${esc(room)}]</span><div class="p-btn p-grn" id="bInv" style="padding:4px 8px"><span>➕ ПОЗВАТЬ</span></div><div class="p-btn" id="bChCfg" style="padding:4px 8px"><span>⚙</span></div></div>` : '';
       let body = '';
       if (netSub === 0) {
-        const list = S.msgs.filter(m => dmPeer === 'ALL' ? (m.to === 'ALL' && m.rm === room) : (m.to !== 'ALL' && (m.pk === dmPeer || m.to === dmPeer)));
+        const list = S.msgs.filter(m => dmPeer === 'ALL' ? (m.to === 'ALL' && m.rm === room) : (m.to !== 'ALL' && (m.pk === dmPeer || m.to === dmPeer))).sort((a, b) => (a.ts || 0) - (b.ts || 0));
         body = list.map(m => {
           const modBtn = myAdm ? ` <span data-mod="${esc(m.id)}" style="color:#ef5350;cursor:pointer;float:right">[⚙]</span>` : '';
           return `<div class="p-card ${m.out ? 'out' : ''}"><div style="font-size:10px;font-weight:bold;color:${m.adm ? '#cfaf70' : (FACTIONS[m.f]?.c || '#cfaf70')}">${esc(m.c)} #${esc((m.pk || '').slice(-4).toUpperCase())}${m.adm ? ' [ШТАБ]' : ''} • ${esc(m.time)}${modBtn}</div>${m.vb ? `<div class="p-btn p-grn" style="margin-top:5px;display:inline-block" data-vb="${esc(m.id)}"><span>▶ СЛУШАТЬ РАЦИЮ (${Number(m.vs) || 2} сек)</span></div>` : `<div style="margin-top:2px">${esc(m.m)}</div>`}${m.lat ? `<div style="color:#7fb069;font-size:10px">📍 ${Number(m.lat).toFixed(5)}, ${Number(m.lon).toFixed(5)}</div>` : ''}</div>`;
@@ -450,51 +451,35 @@ body = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().
         const isDm = dmPeer !== 'ALL';
         const pkt = await sendPkt({ tp: gps && !txt ? 'GPS' : 'MSG', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, m: txt || 'Координаты маяка', lat: gps ? myLat : undefined, lon: gps ? myLon : undefined });
         if (!pkt) return;
-        S.msgs.push({ id: pkt.id, time: new Date().toTimeString().slice(0, 5), c: S.call, pk: getPub().toLowerCase(), f: S.fac, to: isDm ? dmPeer : 'ALL', rm: pkt.rm, m: pkt.m, out: true, lat: pkt.lat, lon: pkt.lon });
+      S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: getPub().toLowerCase(), f: S.fac, to: isDm ? dmPeer : 'ALL', rm: pkt.rm, m: pkt.m, out: true, lat: pkt.lat, lon: pkt.lon });
         save(); render();
       };
       const bs = document.getElementById('bSnd'); if (bs) bs.onclick = () => sendFn(false);
-      const bl = document.getElementById('bLoc'); if (bl) bl.onclick = () => sendFn(true);
-      scr.querySelectorAll('[data-vb]').forEach(b => b.onclick = () => {
-        const item = S.msgs.find(x => x.id === b.dataset.vb); if (!item || !item.vb) return;
-        const cleanB64 = item.vb.replace(/\s+/g, '');
-        const rawBytes = Uint8Array.from(atob(cleanB64), ch => ch.charCodeAt(0));
-        const url = URL.createObjectURL(new Blob([rawBytes], { type: cleanB64.startsWith('GkXf') ? 'audio/webm' : 'audio/mp4' }));
-        new Audio(url).play().catch(() => alert('Ошибка воспроизведения звука'));
-      });
-      const bmic = document.getElementById('bMic');
-      if (bmic) {
-        let rec = null, chunks = [], t0 = 0;
-        const stopRec = () => { if (rec && rec.state === 'recording') { bmic.style.background = '#202825'; bmic.innerHTML = '<span>🎙</span>'; rec.stop(); } };
-        bmic.onpointerdown = async e => {
-          e.preventDefault();
-          try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            const mime = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm';
-            rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 24000 });
-            chunks = []; t0 = Date.now();
-            rec.ondataavailable = ev => { if (ev.data.size) chunks.push(ev.data); };
-            rec.onstop = () => {
-              stream.getTracks().forEach(t => t.stop());
-              const sec = Math.max(1, Math.round((Date.now() - t0) / 1000)), blob = new Blob(chunks, { type: mime });
-              if (blob.size < 300 || blob.size > 24000) { if (blob.size > 24000) alert('Запись слишком длинная (макс. 6 сек)'); return; }
-              const fr = new FileReader();
-              fr.onloadend = async () => {
-                const b64 = String(fr.result || '').split(',')[1] || ''; if (!b64) return;
-                const isDm = dmPeer !== 'ALL';
-                const pkt = await sendPkt({ tp: 'VOICE', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, ex: b64, amt: sec });
-                if (!pkt) return;
-                S.msgs.push({ id: pkt.id, time: new Date().toTimeString().slice(0, 5), c: S.call, pk: getPub().toLowerCase(), f: S.fac, to: isDm ? dmPeer : 'ALL', rm: pkt.rm, m: pkt.m, vb: b64, vs: sec, out: true });
-                save(); render();
-              };
-              fr.readAsDataURL(blob);
-            };
-            rec.start(); bmic.style.background = '#EF5350'; bmic.innerHTML = '<span>🔴</span>'; setTimeout(stopRec, 6000);
-          } catch (_) { alert('Нет доступа к микрофону в браузере'); }
-        };
-        bmic.onpointerup = bmic.onpointerleave = stopRec;
-      }
-          } else if (tab === 2) {
+      const bl = document.getElementById('bLoc'); if (bl) bl.onclick = () => sendFn(true);      }
+ scr.querySelectorAll('[data-vb]').forEach(el => el.onclick = () => {
+      const msg = S.msgs.find(i => i.id === el.dataset.vb); if (!msg?.vb) return;
+      if (curBtn === el && curAudio && !curAudio.paused) { curAudio.pause(); el.innerHTML = '<span>▶ СЛУШАТЬ</span>'; return; }
+      if (curAudio) { curAudio.pause(); if (curBtn) curBtn.innerHTML = '<span>▶ СЛУШАТЬ</span>'; }
+      curAudio = new Audio('data:audio/webm;base64,' + msg.vb.replace(/\s+/g, '')); curBtn = el; el.innerHTML = '<span>⏸ ПАУЗА</span>'; curAudio.onended = () => { el.innerHTML = '<span>▶ СЛУШАТЬ</span>'; }; curAudio.play();
+    });
+    const micEl = document.getElementById('bMic');
+    if (micEl) {
+      let rObj = null, sObj = null, tmr = null;
+      micEl.onclick = async () => {
+        if (rObj?.state === 'recording') { clearTimeout(tmr); rObj.stop(); return; }
+        const rmSnap = room, dmSnap = dmPeer, tBeg = Date.now(), buf = [];
+        try {
+          sObj = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const tp = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm';
+          rObj = new MediaRecorder(sObj, { mimeType: tp, audioBitsPerSecond: 24000 });
+          rObj.ondataavailable = e => e.data.size && buf.push(e.data);
+          rObj.onstop = () => { sObj.getTracks().forEach(t => t.stop()); micEl.style.background = '#202825'; micEl.innerHTML = '<span>🎙</span>'; const rd = new FileReader(); rd.onloadend = async () => { const b64 = String(rd.result || '').split(',')[1]; if (!b64) return; const sec = Math.max(1, Math.round((Date.now() - tBeg) / 1000)); const pkt = await sendPkt({ tp: 'VOICE', to: dmSnap !== 'ALL' ? dmSnap.toUpperCase() : 'ALL', rm: dmSnap !== 'ALL' ? PUB_ROOM : rmSnap, m: `🎙 Радио (${sec} с)`, ex: b64, amt: sec }); if (pkt) { S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: getPub().toLowerCase(), f: S.fac, to: dmSnap, rm: pkt.rm, m: pkt.m, vb: b64, vs: sec, out: true }); save(); render(); } }; rd.readAsDataURL(new Blob(buf, { type: tp })); };
+          rObj.start(); micEl.style.background = '#EF5350'; micEl.innerHTML = '<span>⏹</span>';
+          tmr = setTimeout(() => rObj?.state === 'recording' && rObj.stop(), 6000);
+        } catch (_) { alert('Нет доступа к микрофону'); }
+      };
+    }
+    } else if (tab === 2) {
       const stN = ['ДОСТУПНО', 'В РАБОТЕ', 'ВЫПОЛНЕНО', 'ПРОВАЛЕНО'];
       const html = S.quests.length ? S.quests.map(q => {
         const bTake = q.st === 0 ? `<div class="p-btn p-act" data-qt="${esc(q.id)}"><span>ПРИНЯТЬ</span></div>` : '';
