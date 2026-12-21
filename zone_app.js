@@ -133,21 +133,20 @@
     const ts = p.ts || (ev.created_at ? ev.created_at * 1000 : Date.now());
     const adm = isAdmin(pk);
 
-    if (pk !== myPk && tp !== 'TG_PING') {
-      S.peers[pk] = Object.assign(S.peers[pk] || { pk, unr: 0 }, {
-        c: p.c || 'СТАЛКЕР', f: p.f || 0, st: p.st || 0,
-        lat: p.lat ?? S.peers[pk]?.lat, lon: p.lon ?? S.peers[pk]?.lon
-      });
+if (pk !== myPk && !['TG_PING', 'TG_ACK'].includes(tp) && (p.c || '').toUpperCase() !== 'BRIDGE') {
+  S.peers[pk] = { ...S.peers[pk], pk, c: p.c || 'СТАЛКЕР', f: p.f || 0, st: p.st || 0, lat: p.lat ?? S.peers[pk]?.lat, lon: p.lon ?? S.peers[pk]?.lon };
+}
+const time = new Date(ts).toTimeString().slice(0, 5);
+const toRaw = (p.to || 'ALL').trim();
+const toMe = (toRaw.toLowerCase() === myPk) || (myUp && toRaw.toUpperCase() === myUp);
+const fromMe = pk === myPk, isDmPkt = toRaw.toUpperCase() !== 'ALL';
+if (tp === 'MSG' || tp === 'GPS' || tp === 'VOICE') {
+  if ((!isDmPkt || toMe || fromMe) && !S.msgs.some(x => x.id === p.id)) {
+    if (toMe && !fromMe) {
+      if (S.peers[pk]) S.peers[pk].unr = (S.peers[pk].unr || 0) + 1;
+      sendPkt({ tp: 'ACK', to: pk.toUpperCase(), ex: p.id });
     }
-    const time = new Date(ts).toTimeString().slice(0, 5);
-    const toRaw = (p.to || 'ALL').trim();
-    const toMe = (toRaw.toLowerCase() === myPk) || (myUp && toRaw.toUpperCase() === myUp);
-    const fromMe = pk === myPk, isDmPkt = toRaw.toUpperCase() !== 'ALL';
-
-    if (tp === 'MSG' || tp === 'GPS' || tp === 'VOICE') {
-      if ((!isDmPkt || toMe || fromMe) && !S.msgs.some(x => x.id === p.id)) {
-        if (toMe && !fromMe && S.peers[pk]) S.peers[pk].unr = (S.peers[pk].unr || 0) + 1;
-        const dmTarget = isDmPkt ? (fromMe ? toRaw.toLowerCase() : myPk) : 'ALL';
+const dmTarget = isDmPkt ? (fromMe ? toRaw.toLowerCase() : myPk) : 'ALL';
         S.msgs.push({
           id: p.id, ts, time, c: p.c || 'НЕИЗВЕСТНЫЙ', pk, f: p.f || 0, to: dmTarget, adm,
           rm: (p.rm || PUB_ROOM).toUpperCase(),
@@ -385,8 +384,11 @@
       if (netSub === 0) {
         const list = S.msgs.filter(m => dmPeer === 'ALL' ? (m.to === 'ALL' && m.rm === room) : (m.to !== 'ALL' && (m.pk === dmPeer || m.to === dmPeer))).sort((a, b) => (a.ts || 0) - (b.ts || 0));
         body = list.map(m => {
+          const isTg = (m.c || '').startsWith('TG:');
+          const idTag = isTg ? '' : ` #${esc((m.pk || '').slice(-4).toUpperCase())}`;
+          const admTag = (m.adm && !isTg) ? ' [ШТАБ]' : '';
           const modBtn = myAdm ? ` <span data-mod="${esc(m.id)}" style="color:#ef5350;cursor:pointer;float:right">[⚙]</span>` : '';
-          return `<div class="p-card ${m.out ? 'out' : ''}"><div style="font-size:10px;font-weight:bold;color:${m.adm ? '#cfaf70' : (FACTIONS[m.f]?.c || '#cfaf70')}">${esc(m.c)} #${esc((m.pk || '').slice(-4).toUpperCase())}${m.adm ? ' [ШТАБ]' : ''} • ${esc(m.time)}${modBtn}</div>${m.vb ? `<div class="p-btn p-grn" style="margin-top:5px;display:inline-block" data-vb="${esc(m.id)}"><span>▶ СЛУШАТЬ РАЦИЮ (${Number(m.vs) || 2} сек)</span></div>` : `<div style="margin-top:2px">${esc(m.m)}</div>`}${m.lat ? `<div style="color:#7fb069;font-size:10px">📍 ${Number(m.lat).toFixed(5)}, ${Number(m.lon).toFixed(5)}</div>` : ''}</div>`;
+          return `<div class="p-card ${m.out ? 'out' : ''}"><div style="font-size:10px;font-weight:bold;color:${(m.adm && !isTg) ? '#cfaf70' : (FACTIONS[m.f]?.c || '#cfaf70')}">${esc(m.c)}${idTag}${admTag} • ${esc(m.time)}${modBtn}</div>${m.vb ? `<div class="p-btn p-grn" style="margin-top:5px;display:inline-block" data-vb="${esc(m.id)}"><span>▶ СЛУШАТЬ РАЦИЮ (${Number(m.vs) || 2} сек)</span></div>` : `<div style="margin-top:2px">${esc(m.m)}</div>`}${m.lat ? `<div style="color:#7fb069;font-size:10px">📍 ${Number(m.lat).toFixed(5)}, ${Number(m.lon).toFixed(5)}</div>` : ''}</div>`;
         }).join('');
       } else if (netSub === 1) {
         body = S.news.map(n => `<div class="p-card"><div style="color:#cfaf70;font-weight:bold">[${esc(n.time)}] ${esc(n.a)}: ${esc(n.tt)}</div><div>${esc(n.b)}</div></div>`).join('');
@@ -456,11 +458,13 @@ body = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().
       };
       const bs = document.getElementById('bSnd'); if (bs) bs.onclick = () => sendFn(false);
       const bl = document.getElementById('bLoc'); if (bl) bl.onclick = () => sendFn(true);      }
- scr.querySelectorAll('[data-vb]').forEach(el => el.onclick = () => {
+    scr.querySelectorAll('[data-vb]').forEach(el => el.onclick = () => {
       const msg = S.msgs.find(i => i.id === el.dataset.vb); if (!msg?.vb) return;
       if (curBtn === el && curAudio && !curAudio.paused) { curAudio.pause(); el.innerHTML = '<span>▶ СЛУШАТЬ</span>'; return; }
       if (curAudio) { curAudio.pause(); if (curBtn) curBtn.innerHTML = '<span>▶ СЛУШАТЬ</span>'; }
-      curAudio = new Audio('data:audio/webm;base64,' + msg.vb.replace(/\s+/g, '')); curBtn = el; el.innerHTML = '<span>⏸ ПАУЗА</span>'; curAudio.onended = () => { el.innerHTML = '<span>▶ СЛУШАТЬ</span>'; }; curAudio.play();
+      const rawAudio = msg.vb.replace(/\s+/g, '');
+      const mimeType = rawAudio.startsWith('GkXf') ? 'audio/webm' : 'audio/mp4';
+      curAudio = new Audio(`data:${mimeType};base64,${rawAudio}`); curBtn = el; el.innerHTML = '<span>⏸ ПАУЗА</span>'; curAudio.onended = () => { el.innerHTML = '<span>▶ СЛУШАТЬ</span>'; }; curAudio.play();
     });
     const micEl = document.getElementById('bMic');
     if (micEl) {
