@@ -463,7 +463,8 @@ body = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().
         const item = S.msgs.find(x => x.id === b.dataset.vb); if (!item || !item.vb) return;
         const cleanB64 = item.vb.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
         const rawBytes = Uint8Array.from(atob(cleanB64), ch => ch.charCodeAt(0));
-        const mime = cleanB64.startsWith('GkXf') ? 'audio/webm' : (cleanB64.startsWith('T2dn') ? 'audio/ogg' : 'audio/mp4');
+        const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus'
+              : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4');
         const url = URL.createObjectURL(new Blob([rawBytes], { type: mime }));
         let au = document.getElementById('pdaAudio');
         if (!au) { au = document.createElement('audio'); au.id = 'pdaAudio'; au.setAttribute('playsinline', ''); document.body.appendChild(au); }
