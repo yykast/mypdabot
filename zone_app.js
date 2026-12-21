@@ -808,11 +808,7 @@
     if (window.Telegram?.WebApp) { window.Telegram.WebApp.ready(); window.Telegram.WebApp.expand(); }
   });
 
-  await Promise.any([
-    loadScript('https://unpkg.' + 'com/nostr-tools@1.17.0/lib/nostr.bundle.js', 5000).then(ok => ok ? 1 : Promise.reject()),
-    loadScript('https://cdn.jsdelivr.' + 'net/npm/nostr-tools@1.17.0/lib/nostr.bundle.js', 5000).then(ok => ok ? 1 : Promise.reject())
-  ]).catch(() => 0);
-
+  await loadScript("./nostr.bundle.js", 8000);
   if (!window.NostrTools) {
     document.getElementById('hdr').innerHTML = '<div style="background:#3a1818;color:#ef5350;padding:10px;font:bold 12px monospace">⚠ ОШИБКА: Не удалось загрузить крипто-модуль Nostr.</div>';
     return;
