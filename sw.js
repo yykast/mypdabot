@@ -1,5 +1,5 @@
-const CACHE = 'zpda-shell-v6';
-const ASSETS = ['./', './index.html', './zone_app.js', './wiki.json', './manifest.json', './icon.png', './nostr.bundle.js'];
+const CACHE = 'zpda-shell-v7';
+const ASSETS = ['./', './index.html', './zone_app.js', './wiki.json', './manifest.json', './icon.png', './nostr.bundle.js', './zone_radio.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(
