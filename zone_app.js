@@ -53,6 +53,11 @@
   S.cancelledTx = Array.isArray(S.cancelledTx) ? S.cancelledTx : [];
   if (S.emit === undefined) S.emit = null;
 
+  S.call = (typeof S.call === "string" && S.call.trim()) ? S.call : "СТАЛКЕР-TG";
+  S.fac = (S.fac === 0 || S.fac) ? S.fac : 0;
+  S.st = (S.st === 0 || S.st) ? S.st : 0;
+  S.ru = Number(S.ru) || 0;
+  S.stash = Number(S.stash) || 0;
   const save = () => { S.msgs = S.msgs.slice(-150); localStorage.setItem('zpda_v2', JSON.stringify(S)); };
   const isMaster = pk => (pk || '').toLowerCase() === MASTER;
   const isAdmin = pk => { const c = (pk || '').toLowerCase(); return !!c && (isMaster(c) || S.mods.includes(c)); };
