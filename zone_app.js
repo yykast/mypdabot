@@ -473,25 +473,41 @@ body = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().
       });
       const bmic = document.getElementById('bMic');
       if (bmic) {
-        let rec = null, chunks = [], t0 = 0, holding = false;
+        let rec = null, chunks = [], t0 = 0, holding = false, micReady = false;
         const stopRec = () => {
           holding = false;
-          if (rec && rec.state === 'recording') { bmic.style.background = '#202825'; bmic.innerHTML = '<span>🎙</span>'; rec.stop(); }
+          if (rec && rec.state === 'recording') {
+            bmic.style.background = '#202825'; bmic.innerHTML = '<span>🎙</span>';
+            rec.stop();
+          }
         };
         bmic.onpointerdown = async e => {
           e.preventDefault();
+          if (!micReady) {
+            try {
+              const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+              st.getTracks().forEach(t => t.stop());
+              micReady = true;
+              bmic.style.borderColor = '#cfaf70'; bmic.style.color = '#cfaf70';
+              const inp = document.getElementById('cInp');
+              if (inp) inp.placeholder = 'Микрофон готов — зажмите 🎙 для эфира...';
+            } catch (_) { alert('Нет доступа к микрофону'); }
+            return;
+          }
           holding = true;
           try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             if (!holding) { stream.getTracks().forEach(t => t.stop()); return; }
-            const mime = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm';
+            const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus'
+              : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4');
             rec = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 16000 });
             chunks = []; t0 = Date.now();
             rec.ondataavailable = ev => { if (ev.data.size) chunks.push(ev.data); };
             rec.onstop = () => {
               stream.getTracks().forEach(t => t.stop());
-              const sec = Math.max(1, Math.min(6, Math.round((Date.now() - t0) / 1000))), blob = new Blob(chunks, { type: mime });
-              if (blob.size < 300 || blob.size > 24000) { if (blob.size > 24000) alert('Слишком длинно (макс. 5 сек)'); return; }
+              const sec = Math.max(1, Math.min(6, Math.round((Date.now() - t0) / 1000)));
+              const blob = new Blob(chunks, { type: mime });
+              if (blob.size < 300 || blob.size > 24000) return;
               const fr = new FileReader();
               fr.onloadend = async () => {
                 const b64 = String(fr.result || '').split(',')[1] || ''; if (!b64) return;
@@ -503,11 +519,14 @@ body = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().
               };
               fr.readAsDataURL(blob);
             };
-            rec.start(); bmic.style.background = '#EF5350'; bmic.innerHTML = '<span>🔴</span>'; setTimeout(stopRec, 5500);
-          } catch (_) { holding = false; alert('Разрешите микрофон в браузере'); }
+            rec.start();
+            bmic.style.background = '#EF5350'; bmic.innerHTML = '<span>🔴</span>';
+            setTimeout(stopRec, 5500);
+          } catch (_) { holding = false; micReady = false; }
         };
         bmic.onpointerup = bmic.onpointerleave = bmic.onpointercancel = stopRec;
       }
+
 
     } else if (tab === 2) {
       const stN = ['ДОСТУПНО', 'В РАБОТЕ', 'ВЫПОЛНЕНО', 'ПРОВАЛЕНО'];
