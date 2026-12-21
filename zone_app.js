@@ -44,7 +44,7 @@
   const S = JSON.parse(localStorage.getItem('zpda_v2') || 'null') || {
     priv: '', call: 'СТАЛКЕР-TG', pass: '', hint: '', fac: 0, st: 0, ru: 0, wallets: {},
     rooms: [], msgs: [], news: [], pins: [], quests: [], wiki: [], peers: {}, escrow: [], mods: [], bans: [],
-    robLog: [], cancelledTx: [], emit: null
+    robLog: [], cancelledTx: [], emit: null, stash: 0
   };
   S.wallets = S.wallets || {};
   S.mods = Array.isArray(S.mods) ? S.mods : [];
@@ -676,6 +676,10 @@
       scr.querySelectorAll('[data-wc]').forEach(b => b.onclick = () => { wikiCat = b.dataset.wc; render(); });
     } else {
       scr.innerHTML = `<div style="padding:6px;overflow-y:auto;height:100%"><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">🔐 ВХОД ПО ПОЗЫВНОМУ И ПАРОЛЮ</div><input class="p-inp" id="pCall" value="${esc(S.call)}" placeholder="Позывной" style="margin-bottom:6px"><input class="p-inp" id="pPass" type="password" value="${esc(S.pass || '')}" placeholder="Пароль (мин. 4 символа)" style="margin-bottom:6px"><input class="p-inp" id="pHint" value="${esc(S.hint || '')}" placeholder="Подсказка (необязательно)" style="margin-bottom:6px"><div class="p-btn p-act" id="pLogin"><span>🔑 ВОЙТИ / ЗАКРЕПИТЬ ПОЗЫВНОЙ</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">СТАТУС И ГРУППИРОВКА</div><select class="p-inp" id="pFac" style="margin-bottom:6px">${FACTIONS.map((f, i) => `<option value="${i}" ${S.fac === i ? 'selected' : ''}>${f.t}</option>`).join('')}</select><select class="p-inp" id="pSt" style="margin-bottom:6px">${STATUSES.map((s, i) => `<option value="${i}" ${S.st === i ? 'selected' : ''}>${s}</option>`).join('')}</select><div class="p-btn p-grn" id="pSave"><span>СОХРАНИТЬ СТАТУС</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold">БАЛАНС: ${S.ru} RU</div><div style="font-size:10px;color:#86948e;word-break:break-all;margin:5px 0">ID: ${getPub()}</div><div style="display:flex;gap:6px"><div class="p-btn" style="flex:1" id="pExp"><span>🔑 ЭКСПОРТ</span></div><div class="p-btn" style="flex:1" id="pImp"><span>📥 ИМПОРТ</span></div></div></div></div>`;
+      const stashCard = document.createElement("div"); stashCard.className = "p-card"; stashCard.innerHTML = `<div style="color:#cfaf70;font-weight:bold">ЯЧЕЙКА: ${S.stash || 0} RU</div><div style="display:flex;gap:6px;margin-top:6px"><div class="p-btn p-act" style="flex:1" id="bToStash"><span>📥 В ЯЧЕЙКУ</span></div><div class="p-btn" style="flex:1" id="bFromStash"><span>📤 СНЯТЬ</span></div></div>`; scr.firstElementChild.appendChild(stashCard);
+      const inBase = () => { if (!hasGps) return false; return S.pins.some(p => p.tp === "BASE" && p.lat != null && p.lon != null && distM(myLat, myLon, p.lat, p.lon) <= (p.rad || 40)); };
+      document.getElementById("bToStash").onclick = () => { if (!inBase()) { alert("Ячейка доступна только в радиусе Базы"); return; } const amt = parseInt(prompt(`В ячейку (есть ${S.ru} RU):`, "100") || "0", 10); if (!amt || amt <= 0 || amt > S.ru) return; S.ru -= amt; S.stash = (S.stash || 0) + amt; save(); render(); };
+      document.getElementById("bFromStash").onclick = () => { if (!inBase()) { alert("Ячейка доступна только в радиусе Базы"); return; } const amt = parseInt(prompt(`Снять из ячейки (есть ${S.stash || 0} RU):`, "100") || "0", 10); if (!amt || amt <= 0 || amt > (S.stash || 0)) return; S.stash -= amt; S.ru += amt; save(); render(); };
       document.getElementById('pLogin').onclick = async () => {
         const call = (document.getElementById('pCall').value.trim() || '').toUpperCase().slice(0, 18);
         const pass = document.getElementById('pPass').value.trim(), hint = document.getElementById('pHint').value.trim().slice(0, 40);
