@@ -471,13 +471,23 @@
       document.getElementById('zIn').onclick = () => { mapZoom = Math.min(18, mapZoom + 1); render(); };
       document.getElementById('zOut').onclick = () => { mapZoom = Math.max(4, mapZoom - 1); render(); };
       document.getElementById('bGps').onclick = async () => { await sendPkt({ tp: 'GPS', m: 'Координаты маяка', lat: myLat, lon: myLon }); alert('📍 Координаты отправлены'); };
-      document.getElementById('bPin').onclick = async () => {
-        const tt = prompt('Название метки (напр. Электра):'); if (!tt) return;
+      document.getElementById("bPin").onclick = async () => {
+        const isAdm = isAdmin(getPub());
+        const cats = ["ANOMALY","STASH","SHELTER","DANGER"];
+        if (isAdm) cats.push("BASE");
+        cats.push("QUEST");
+        const labels = cats.map(c => `${PIN_META[c].i} ${PIN_META[c].t}`);
+        const pick = prompt("Категория метки:\n" + labels.map((l,i)=>`${i+1}. ${l}`).join("\n"));
+        const idx = parseInt(pick||"0",10)-1; if (idx<0 || idx>=cats.length) return;
+        const tp = cats[idx];
+        if (tp === "BASE" && !isAdm) { alert("Базу/Лагерь ставит только Штаб"); return; }
+        const tt = prompt("Название метки (напр. Электра):"); if (!tt) return;
         const id = crypto.randomUUID();
-        S.pins.unshift({ id, tp: 'ANOMALY', tt, d: '', lat: mapLat, lon: mapLon, a: S.call, apk: getPub().toLowerCase() });
-        await sendPkt({ tp: 'PIN', tt, lat: mapLat, lon: mapLon, ex: `ANOM|${id}` }); save(); render();
+        const code = ({ANOMALY:"ANOM",SHELTER:"SHELT",DANGER:"DANGR",STASH:"STASH",BASE:"BASE",QUEST:"QUEST"})[tp] || "ANOM";
+        S.pins.unshift({ id, tp, tt, d: "", lat: mapLat, lon: mapLon, a: S.call, apk: getPub().toLowerCase() });
+        await sendPkt({ tp: "PIN", tt, lat: mapLat, lon: mapLon, ex: `${code}|${id}` });
+        save(); render();
       };
-      const cvs = document.getElementById('mCvs'); let drag = false, mv = false, lx = 0, ly = 0;
       cvs.onpointerdown = e => { drag = true; mv = false; lx = e.clientX; ly = e.clientY; cvs.setPointerCapture(e.pointerId); };
       cvs.onpointermove = e => {
         if (!drag) return;
