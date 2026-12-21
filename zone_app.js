@@ -457,7 +457,7 @@ body = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().
         save(); render();
       };
       const bs = document.getElementById('bSnd'); if (bs) bs.onclick = () => sendFn(false);
-      const bl = document.getElementById('bLoc'); if (bl) bl.onclick = () => sendFn(true);      }
+      const bl = document.getElementById('bLoc'); if (bl) bl.onclick = () => sendFn(true);
     scr.querySelectorAll('[data-vb]').forEach(el => el.onclick = () => {
       const msg = S.msgs.find(i => i.id === el.dataset.vb); if (!msg?.vb) return;
       if (curBtn === el && curAudio && !curAudio.paused) { curAudio.pause(); el.innerHTML = '<span>▶ СЛУШАТЬ</span>'; return; }
