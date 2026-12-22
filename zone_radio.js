@@ -231,6 +231,23 @@ window.ZPDA_RADIO = (() => {
       alert('Настройки применены');
     };
   }
-
-  return { isMicReady, requestMic, playVoice, showPlayerIn, handleMicDown, handleMicUp, openSettingsModal, getSettings, isMuted };
+  function geigerClick() {
+    if (isMuted()) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      const now = ctx.currentTime, vol = getSettings().scheme === 1 ? 0.14 : 0.32;
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(4200 + (Math.random() - 0.5) * 600, now);
+      osc.frequency.exponentialRampToValueAtTime(1100, now + 0.011);
+      g.gain.setValueAtTime(vol, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.013);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(now); osc.stop(now + 0.014);
+      setTimeout(() => { try { ctx.close(); } catch (_) {} }, 50);
+    } catch (_) {}
+  }
+  return { isMicReady, requestMic, playVoice, showPlayerIn, handleMicDown, handleMicUp, openSettingsModal, getSettings, isMuted, geigerClick };
 })();
