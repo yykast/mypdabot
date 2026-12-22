@@ -69,11 +69,26 @@
   const isMaster = pk => (pk || '').toLowerCase() === MASTER;
   const isAdmin = pk => { const c = (pk || '').toLowerCase(); return !!c && (isMaster(c) || S.mods.includes(c)); };
   const isBanned = pk => { const c = (pk || '').toLowerCase(); return !!c && !isAdmin(c) && S.bans.includes(c); };
+
+  const hexToBytes = h => new Uint8Array(h.match(/.{2}/g).map(b => parseInt(b, 16)));
+  const bytesToHex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+
   const getPub = () => {
     const clean = (S.priv || '').trim().toLowerCase();
-    return (window.NostrTools && clean.length === 64) ? window.NostrTools.getPublicKey(clean) : '';
+    if (!window.NostrTools || !/^[0-9a-f]{64}$/.test(clean)) return '';
+    try {
+      const p = window.NostrTools.getPublicKey(clean);
+      if (typeof p === 'string' && p.length === 64) return p.toLowerCase();
+    } catch (_) {}
+    try {
+      const p = window.NostrTools.getPublicKey(hexToBytes(clean));
+      if (p instanceof Uint8Array) return bytesToHex(p);
+      if (typeof p === 'string' && p.length === 64) return p.toLowerCase();
+    } catch (_) {}
+    return '';
   };
-    let tab = 0, netSub = 0, room = PUB_ROOM, dmPeer = 'ALL', dmTitle = '', wikiCat = 'ВСЕ';
+
+  let tab = 0, netSub = 0, room = PUB_ROOM, dmPeer = 'ALL', dmTitle = '', wikiCat = 'ВСЕ';
   let myLat = 55.0120, myLon = 36.4650, hasGps = false, mapLat = 55.0120, mapLon = 36.4650, mapZoom = 14;
   let activeHack = null, connGen = 0, geigerTmr = null, lastGeigerMs = 0;
   const sockets = {}, seen = new Set(JSON.parse(localStorage.getItem('zpda_seen') || '[]')), tiles = new Map(), hits = [];
@@ -137,7 +152,15 @@
 
   async function sendPkt(pkt) {
     const priv = (S.priv || '').trim().toLowerCase();
-    if (!window.NostrTools || priv.length !== 64) return null;
+    if (!window.NostrTools || !/^[0-9a-f]{64}$/.test(priv)) {
+      alert('⚠ Некорректный приватный ключ');
+      return null;
+    }
+    const pub = getPub();
+    if (!pub) {
+      alert('⚠ Не удалось получить публичный ключ');
+      return null;
+    }
     const rm = (pkt.rm || PUB_ROOM).toUpperCase();
     const full = {
       id: crypto.randomUUID().slice(0, 12), ts: Date.now(), tp: pkt.tp || 'MSG',
@@ -149,19 +172,38 @@
     const content = await encRoom(JSON.stringify(full), rm);
     const tags = [['t', await roomTag(rm)]];
     if (rm !== PUB_ROOM) tags.push(['t', await roomTag(PUB_ROOM)]);
-    let ev = { kind: KIND, pubkey: getPub(), created_at: Math.floor(Date.now() / 1000), tags, content };
-    const hexToBytes = h => new Uint8Array(h.match(/.{2}/g).map(b => parseInt(b, 16)));
-    if (typeof window.NostrTools.finishEvent === 'function') {
-      try { ev = window.NostrTools.finishEvent(ev, priv); }
-      catch (_) { ev = window.NostrTools.finishEvent(ev, hexToBytes(priv)); }
-    } else {
-      ev.id = window.NostrTools.getEventHash(ev);
-      ev.sig = window.NostrTools.getSignature(ev, priv);
-    }
-    if (typeof window.NostrTools.verifySignature === 'function' && !window.NostrTools.verifySignature(ev)) {
-      alert('⚠ Ошибка крипто-подписи Nostr');
+
+    let ev = { kind: KIND, pubkey: pub, created_at: Math.floor(Date.now() / 1000), tags, content };
+
+    try {
+      if (typeof window.NostrTools.finishEvent === 'function') {
+        try { ev = window.NostrTools.finishEvent(ev, priv); }
+        catch (_) { ev = window.NostrTools.finishEvent(ev, hexToBytes(priv)); }
+      } else if (typeof window.NostrTools.finalizeEvent === 'function') {
+        try { ev = window.NostrTools.finalizeEvent(ev, priv); }
+        catch (_) { ev = window.NostrTools.finalizeEvent(ev, hexToBytes(priv)); }
+      } else {
+        ev.id = window.NostrTools.getEventHash(ev);
+        try { ev.sig = window.NostrTools.getSignature(ev, priv); }
+        catch (_) { ev.sig = window.NostrTools.getSignature(ev, hexToBytes(priv)); }
+      }
+    } catch (err) {
+      alert('⚠ Ошибка подписи: ' + (err && err.message ? err.message : err));
       return null;
     }
+
+    if (!ev.sig || !ev.id || !ev.pubkey) {
+      alert('⚠ Не удалось подписать событие');
+      return null;
+    }
+
+    const openWs = Object.values(sockets).filter(ws => ws.readyState === 1);
+    if (!openWs.length) {
+      alert('⚠ Нет активных подключений к релеям');
+      return null;
+    }
+
+    markSeen(ev.id);
     const frame = JSON.stringify(['EVENT', ev]);
     const push = () => Object.values(sockets).forEach(ws => { if (ws.readyState === 1) ws.send(frame); });
     push(); setTimeout(push, 2000);
@@ -173,14 +215,19 @@
     lat: hasGps ? myLat : undefined,
     lon: hasGps ? myLon : undefined
   });
+
   async function onEvent(ev) {
     if (!ev || !ev.id || seen.has(ev.id)) return;
-    markSeen(ev.id);
     const pk = (ev.pubkey || '').toLowerCase();
     if (!pk || isBanned(pk)) return;
-    const raw = await decRoom(ev.content || '');
+
+    let raw;
+    try { raw = await decRoom(ev.content || ''); } catch (_) { return; }
     if (!raw) return;
+
     let p; try { p = JSON.parse(raw); } catch (_) { return; }
+    markSeen(ev.id);
+
     const myPk = getPub().toLowerCase(), myUp = S.call.trim().toUpperCase();
     const tp = p.tp || p.t || 'MSG', amt = p.amt ?? p.a ?? 0;
     const ts = p.ts || (ev.created_at ? ev.created_at * 1000 : Date.now());
@@ -225,7 +272,7 @@
       }
     } else if (tp === 'BAN_DEL' && adm) {
       S.bans = S.bans.filter(x => x !== (p.to || '').toLowerCase());
-    } else if (tp === 'MOD_ADD' && adm) {
+    } else if (tp === 'MOD_ADD' && isMaster(pk)) {
       const tPk = (p.to || '').toLowerCase();
       if (tPk.length === 64 && !S.mods.includes(tPk)) { S.mods.push(tPk); S.bans = S.bans.filter(x => x !== tPk); }
     } else if (tp === 'MOD_DEL' && isMaster(pk)) {
@@ -301,6 +348,7 @@
       if (!seen.has('tx_' + p.id)) { markSeen('tx_' + p.id); S.ru += amt; alert(`💸 Получено ${amt} RU от ${p.c}: ${p.m}`); }
     } else if (tp === 'TX_CANCEL' && toMe && p.ex) {
       if (!S.cancelledTx.includes(p.ex)) S.cancelledTx.push(p.ex);
+      if (seen.has('tx_' + p.ex)) { alert(`↩ Отмена перевода ${p.ex}`); }
     } else if (tp === 'TX_ACK' && toMe && p.ex) {
       const idx = S.escrow.findIndex(x => x.id === p.ex);
       if (idx >= 0) {
@@ -332,6 +380,7 @@
     else if (tab !== 4 && tag !== 'INPUT' && tag !== 'SELECT') render();
     else renderHdr();
   }
+
   async function connect() {
     if (!window.NostrTools) return;
     const gen = ++connGen;
@@ -354,7 +403,15 @@
           } else ws.close();
         };
         ws.onclose = ws.onerror = retry;
-        ws.onmessage = e => { if (gen === connGen) { try { const a = JSON.parse(e.data); if (a[0] === 'EVENT' && a[2]) onEvent(a[2]); } catch (_) {} } };
+        ws.onmessage = e => {
+          if (gen !== connGen) return;
+          try {
+            const a = JSON.parse(e.data);
+            if (a[0] === 'EVENT' && a[2]) onEvent(a[2]);
+            else if (a[0] === 'OK' && a[2] === false) console.warn('[RELAY OK:false]', url, a[1], a[3] || '');
+            else if (a[0] === 'NOTICE') console.warn('[RELAY NOTICE]', url, a[1] || '');
+          } catch (_) {}
+        };
       };
       open();
     });
