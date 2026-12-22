@@ -21,14 +21,15 @@
     @keyframes noise{0%{transform:translate(0,0)}50%{transform:translate(2px,-2px)}100%{transform:translate(-1px,1px)}}
   `;
   document.head.appendChild(stEl);
-
   const MASTER = '3c18bbc80515369afad54c4fa5f82d15d5635e98a7445b902851e42c9b729e5f';
   const RELAYS = [
-    'wss://nostr-ws-proxy.yy-kast.workers.dev/relay.damus.io',
-    'wss://nostr-ws-proxy.yy-kast.workers.dev/nos.lol',
-    'wss://nostr-ws-proxy.yy-kast.workers.dev/relay.primal.net',
+    'wss://adre.su',
+    'wss://relay.reya.su',
+    'wss://alcrypt.ru:20911',
+    'wss://nos.lol',
+    'wss://relay.primal.net',
     'wss://relay.damus.io',
-    'wss://nos.lol'
+    'wss://relay.ditto.pub'
   ];
   const KIND = 4195, PUB_ROOM = 'ZONE-PUBLIC';
   const HACK_RANGE_M = 30;
@@ -636,9 +637,13 @@
         const card = b.closest(".p-card");
         if (card && window.ZPDA_RADIO) ZPDA_RADIO.showPlayerIn(card, item.vb);
       });
+      const bMicOn = document.getElementById("bMicOn");
+      if (bMicOn) bMicOn.onclick = async () => {
+        try { await window.ZPDA_RADIO?.requestMic(); render(); } catch (_) { alert("Нет доступа к микрофону"); }
+      };
       const bmic = document.getElementById("bMic");
       if (bmic) {
-        bmic.style.touchAction = "none";
+
         bmic.onpointerdown = e => {
           e.preventDefault();
           try { bmic.setPointerCapture(e.pointerId); } catch (_) {}
