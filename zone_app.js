@@ -308,15 +308,18 @@
     for (const r of S.rooms) tags.push(await roomTag(r.code));
     const sub = JSON.stringify(['REQ', 'zpda', { kinds: [KIND], '#t': tags, since, limit: 200 }]);
     RELAYS.forEach(url => {
+      let tmr = null;
       const open = () => {
         if (gen !== connGen) return;
         const ws = new WebSocket(url); sockets[url] = ws;
+        const retry = () => { if (!tmr && gen === connGen) { renderHdr(); tmr = setTimeout(() => { tmr = null; open(); }, 4000); } };
         ws.onopen = () => { if (gen === connGen) { ws.send(sub); renderHdr(); } else ws.close(); };
-        ws.onclose = ws.onerror = () => { if (gen === connGen) { renderHdr(); setTimeout(open, 4000); } };
+        ws.onclose = ws.onerror = retry;
         ws.onmessage = e => { if (gen === connGen) { try { const a = JSON.parse(e.data); if (a[0] === 'EVENT' && a[2]) onEvent(a[2]); } catch (_) {} } };
       };
       open();
     });
+
   }
 
   function renderEmit() {
@@ -376,7 +379,7 @@
   function renderHdr() {
     const ok = Object.values(sockets).filter(w => w.readyState === 1).length;
     const hackBar = activeHack ? `<div style="background:#b71c1c;color:#fff;padding:6px 10px;display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:bold"><span>${activeHack.isAttacker ? `⚡ ВЗЛОМ ${esc(activeHack.peerCall)}: ${activeHack.sec}с` : `⚠️ ВЗЛОМ ОТ ${esc(activeHack.peerCall)}: ${activeHack.sec}с!`}</span>${activeHack.isAttacker ? '' : '<div class="p-btn p-act" id="bAbortHack" style="padding:4px 8px"><span>СБРОС</span></div>'}</div>` : '';
-    document.getElementById('hdr').innerHTML = `<div style="background:#181e1c;padding:7px 10px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #3c4844"><div><div style="font-weight:bold;font-size:13px">[ ${esc(S.call)}${isAdmin(getPub()) ? ' [ШТАБ]' : ''} ]</div><div style="font-size:10px;color:#86948e">${FACTIONS[S.fac]?.t || ''} • ${STATUSES[S.st] || ''} • ${S.ru} RU</div></div><div class="p-btn" id="btnSet" style="margin-right:4px"><span>⚙</span></div><div class="p-btn ${ok > 0 ? "p-grn" : ""}" id="btnPing"><span>${ok > 0 ? `🌐 ${ok}/4` : '🟡 ПОИСК'}</span></div></div>${hackBar}`;
+    document.getElementById('hdr').innerHTML = `<div style="background:#181e1c;padding:7px 10px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #3c4844"><div><div style="font-weight:bold;font-size:13px">[ ${esc(S.call)}${isAdmin(getPub()) ? ' [ШТАБ]' : ''} ]</div><div style="font-size:10px;color:#86948e">${FACTIONS[S.fac]?.t || ''} • ${STATUSES[S.st] || ''} • ${S.ru} RU</div></div><div class="p-btn" id="btnSet" style="margin-right:4px"><span>⚙</span></div><div class="p-btn ${ok > 0 ? "p-grn" : ""}" id="btnPing"><span>${ok > 0 ? `🌐 ${ok}/${RELAYS.length}` : '🟡 ПОИСК'}</span></div></div>${hackBar}`;
     document.getElementById('btnPing').onclick = connect;
   const bset = document.getElementById("btnSet"); if (bset) bset.onclick = () => { if (window.ZPDA_RADIO) ZPDA_RADIO.openSettingsModal(); };
     const bab = document.getElementById('bAbortHack');
@@ -468,14 +471,13 @@
     renderHdr(); renderNav();
     const scr = document.getElementById('scr'), myAdm = isAdmin(getPub());
     if (tab === 0) {
-      if (!hasGps) startGps();
       scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px"><span style="color:#cfaf70;font-size:11px">${mapLat.toFixed(5)}, ${mapLon.toFixed(5)}</span><div class="p-btn" id="bMe"><span>◎ Я</span></div></div><div style="flex:1;position:relative;border:1px solid #3c4844;border-radius:5px;overflow:hidden;touch-action:none" id="mBox"><canvas id="mCvs" style="width:100%;height:100%;display:block"></canvas><div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#cfaf70;font-size:22px;pointer-events:none">+</div><div style="position:absolute;right:8px;bottom:8px;display:flex;flex-direction:column;gap:5px"><button id="zIn" style="width:32px;height:32px;background:#181e1c;border:1px solid #cfaf70;color:#cfaf70;font-size:18px">+</button><button id="zOut" style="width:32px;height:32px;background:#181e1c;border:1px solid #cfaf70;color:#cfaf70;font-size:18px">−</button></div><div id="mPop" style="position:absolute;left:8px;right:48px;bottom:8px;background:#181e1c;border:1px solid #cfaf70;padding:7px;border-radius:5px;display:none"></div></div><div style="display:flex;gap:6px;margin-top:6px"><div class="p-btn p-grn" style="flex:1" id="bGps"><span>📍 МАЯК В СЕТЬ</span></div><div class="p-btn p-act" style="flex:1" id="bPin"><span>📌 МЕТКА НА КАРТУ</span></div></div></div>`;
       drawMap();
-      document.getElementById('bMe').onclick = () => { mapLat = myLat; mapLon = myLon; mapZoom = 16; render(); };
-      document.getElementById('zIn').onclick = () => { mapZoom = Math.min(18, mapZoom + 1); render(); };
-      document.getElementById('zOut').onclick = () => { mapZoom = Math.max(4, mapZoom - 1); render(); };
-      document.getElementById('bGps').onclick = async () => { await sendPkt({ tp: 'GPS', m: 'Координаты маяка', lat: myLat, lon: myLon }); alert('📍 Координаты отправлены'); };
-      document.getElementById("bPin").onclick = async () => {
+    document.getElementById('bMe').onclick = () => { if (!hasGps) { startGps(); return; } mapLat = myLat; mapLon = myLon; mapZoom = 16; render(); };
+    document.getElementById('zIn').onclick = () => { mapZoom = Math.min(18, mapZoom + 1); render(); };
+    document.getElementById('zOut').onclick = () => { mapZoom = Math.max(4, mapZoom - 1); render(); };
+    document.getElementById('bGps').onclick = async () => { if (!hasGps) { startGps(); return; } await sendPkt({ tp: 'GPS', m: 'Координаты маяка', lat: myLat, lon: myLon }); alert('📍 Координаты отправлены'); };     
+    document.getElementById("bPin").onclick = async () => {
         const isAdm = isAdmin(getPub());
         const cats = ["ANOMALY","STASH","SHELTER","DANGER"];
         if (isAdm) cats.push("BASE");
@@ -547,7 +549,9 @@
           return `<div class="p-card"><div style="font-weight:bold;color:${FACTIONS[p.f]?.c || '#fff'}">${esc(p.c)} #${esc(p.pk.slice(-4).toUpperCase())} [${FACTIONS[p.f]?.t}] • ${STATUSES[p.st] || ''}${dStr ? ` • ${dStr}` : ''}</div><div style="display:flex;gap:4px;margin-top:5px"><div class="p-btn p-grn" style="flex:1" data-go="${esc(p.pk)}" data-nm="${esc(p.c)}"><span>💬 ЛС</span></div><div class="p-btn p-act" style="flex:1" data-tx="${esc(p.pk)}" data-nm="${esc(p.c)}"><span>💸</span></div><div class="p-btn p-red" style="flex:1" data-hack="${esc(p.pk)}"><span>⚡</span></div></div></div>`;
         }).join('');
       }
-      const inBar = netSub === 0 ? `<div style="display:flex;gap:5px;margin-top:5px"><div class="p-btn" id="bLoc"><span>📍</span></div><div class="p-btn" id="bMic" style="border-color:#7fb069;color:#7fb069"><span>🎙</span></div><input class="p-inp" id="cInp" placeholder="${dmPeer === 'ALL' ? `В канал (${esc(rmTitle)})...` : `Лично для ${esc(dmTitle)}...`}"><div class="p-btn p-act" id="bSnd"><span>➤</span></div></div>` : '';
+      const micOk = window.ZPDA_RADIO?.isMicReady();
+      const micBtn = micOk ? `<div class="p-btn" id="bMic" style="border-color:#7fb069;color:#7fb069"><span>🎙</span></div>` : `<div class="p-btn p-act" id="bMicOn"><span>🎤 ВКЛ</span></div>`;
+      const inBar = netSub === 0 ? `<div style="display:flex;gap:5px;padding-top:6px"><input id="cInp" class="p-inp" style="flex:1" placeholder="Передача в ${esc(roomTitle)}...">${micBtn}<div class="p-btn p-act" id="bSnd"><span>➤</span></div></div>` : '';
       scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px"><div style="display:flex;gap:5px;margin-bottom:5px"><div class="p-btn ${netSub === 0 ? 'p-act' : ''}" style="flex:1" data-s="0"><span>💬 ЧАТЫ</span></div><div class="p-btn ${netSub === 1 ? 'p-act' : ''}" style="flex:1" data-s="1"><span>📰 СВОДКА</span></div><div class="p-btn ${netSub === 2 ? 'p-act' : ''}" style="flex:1" data-s="2"><span>👥 КОНТАКТЫ</span></div></div>${netSub === 0 ? `<div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:5px">${chips}</div>${dmBar}${chBar}` : ''}<div id="cBox" style="flex:1;overflow-y:auto">${body}</div>${inBar}</div>`;
       const cb = document.getElementById('cBox'); if (cb) cb.scrollTop = cb.scrollHeight;
       scr.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { netSub = +b.dataset.s; render(); });
@@ -627,10 +631,20 @@
       });
       const bmic = document.getElementById("bMic");
       if (bmic) {
-        bmic.onpointerdown = e => { e.preventDefault(); if (window.ZPDA_RADIO) ZPDA_RADIO.handleMicDown(bmic, (b64, sec) => { const isDm = dmPeer !== "ALL"; sendPkt({ tp: "VOICE", to: isDm ? dmPeer.toUpperCase() : "ALL", rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, ex: b64, amt: sec }).then(pkt => { if (!pkt) return; S.msgs.push({ id: pkt.id, time: new Date().toTimeString().slice(0,5), c: S.call, pk: getPub().toLowerCase(), f: S.fac, to: isDm ? dmPeer : "ALL", rm: pkt.rm, m: pkt.m, vb: b64, vs: sec, out: true }); save(); render(); }); }); };
-        bmic.onpointerup = bmic.onpointerleave = bmic.onpointercancel = () => { if (window.ZPDA_RADIO) ZPDA_RADIO.handleMicUp(bmic); };
+        bmic.style.touchAction = "none";
+        bmic.onpointerdown = e => {
+          e.preventDefault();
+          try { bmic.setPointerCapture(e.pointerId); } catch (_) {}
+          if (window.ZPDA_RADIO) ZPDA_RADIO.handleMicDown(bmic, async (b64, sec) => {
+            const isDm = dmPeer !== 'ALL';
+            const pkt = await sendPkt({ tp: 'VOICE', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, ex: b64, amt: sec });
+            if (!pkt) return;
+            S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: getPub().toLowerCase(), f: S.fac, to: isDm ? dmPeer : 'ALL', adm: isAdmin(getPub()), rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, vb: b64, vs: sec, out: true });
+            save(); render();
+          });
+        };
+        bmic.onpointerup = bmic.onpointercancel = () => { if (window.ZPDA_RADIO) ZPDA_RADIO.handleMicUp(bmic); };
       }
-
       if (keepFocus) {
         const inp2 = document.getElementById('cInp');
         if (inp2) { inp2.value = keepVal; inp2.focus(); }
