@@ -169,35 +169,31 @@ window.ZPDA_RADIO = (() => {
   function handleMicDown(btn, onSend) {
     if (holding || !isMicReady()) return;
     holding = true;
-    sendCb = onSend;
-    pcmChunks = [];
-    totalSamples = 0;
     t0 = Date.now();
-
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      recCtx = new AC();
-      const src = recCtx.createMediaStreamSource(stream);
-      recProc = recCtx.createScriptProcessor(4096, 1, 1);
-      recProc.onaudioprocess = e => {
-        if (!holding) return;
-        const ch = e.inputBuffer.getChannelData(0);
-        pcmChunks.push(new Float32Array(ch));
-        totalSamples += ch.length;
+    const mime = MediaRecorder.isTypeSupported('audio/ogg;codecs=opus') ? 'audio/ogg;codecs=opus'
+      : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4'
+      : (MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm'));
+    const chunks = [];
+    const mr = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 16000 });
+    recProc = mr;
+    mr.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+    mr.onstop = () => {
+      const sec = Math.max(1, Math.min(6, Math.round((Date.now() - t0) / 1000)));
+      const blob = new Blob(chunks, { type: mime });
+      if (blob.size < 200 || blob.size > 45000 || !onSend) return;
+      const fr = new FileReader();
+      fr.onloadend = () => {
+        const b64 = String(fr.result || '').split(',')[1] || '';
+        if (b64) onSend(b64, sec);
       };
-      src.connect(recProc);
-      recProc.connect(recCtx.destination);
-      beep();
-      btn.style.background = '#EF5350';
-      btn.innerHTML = '<span>🔴</span>';
-      maxTimer = setTimeout(() => finishRec(btn), 5500);
-    } catch (_) {
-      holding = false;
-      btn.style.background = '#202825';
-      btn.innerHTML = '<span>🎙</span>';
-    }
-  }
-
+      fr.readAsDataURL(blob);
+    };
+    beep();
+    mr.start();
+    btn.style.background = '#EF5350';
+    btn.innerHTML = '<span>🔴</span>';
+    maxTimer = setTimeout(() => finishRec(btn), 5500);
+  } 
   function handleMicUp(btn) {
     finishRec(btn);
   }
