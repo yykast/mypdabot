@@ -22,13 +22,15 @@
   `;
   document.head.appendChild(stEl);
 
-  const MASTER = '3c18bbc80515369afad54c4fa5f82d15d5635e98a7445b902851e42c9b729e5f';const RELAYS = [
-  'wss://nostr-ws-proxy.yy-kast.workers.dev/relay.damus.io',
-  'wss://nostr-ws-proxy.yy-kast.workers.dev/nos.lol',
-  'wss://nostr-ws-proxy.yy-kast.workers.dev/relay.primal.net',
-  'wss://relay.damus.io',
-  'wss://nos.lol'
-];
+  const MASTER = '3c18bbc80515369afad54c4fa5f82d15d5635e98a7445b902851e42c9b729e5f';
+  const RELAYS = [
+    'wss://nostr-ws-proxy.yy-kast.workers.dev/relay.damus.io',
+    'wss://nostr-ws-proxy.yy-kast.workers.dev/nos.lol',
+    'wss://nostr-ws-proxy.yy-kast.workers.dev/relay.primal.net',
+    'wss://relay.damus.io',
+    'wss://nos.lol'
+  ];
+
   const HACK_RANGE_M = 30;
   const HACK_COOLDOWN_MS = 45 * 60 * 1000;
   const FACTIONS = [
