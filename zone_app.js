@@ -23,8 +23,7 @@
   document.head.appendChild(stEl);
 
   const MASTER = '3c18bbc80515369afad54c4fa5f82d15d5635e98a7445b902851e42c9b729e5f';
-  const RELAYS = ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://relay.nostr.band', 'wss://nos.lol', 'wss://nostr.mom', 'wss://nostr-ws-proxy.yy-kast.workers.dev/?url=wss://relay.damus.io', 'wss://nostr-ws-proxy.yy-kast.workers.dev/?url=wss://relay.primal.net'];
-  const KIND = 4195, PUB_ROOM = 'ZONE-PUBLIC';
+  const RELAYS = ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://relay.nostr.band', 'wss://nos.lol', 'wss://nostr.mom', 'wss://relay.snort.social', 'wss://relay.nostr.net', 'wss://nostr.oxtr.dev', 'wss://relay.ditto.pub', 'wss://adre.su', 'wss://nostr-ws-proxy.yy-kast.workers.dev/?url=wss://relay.damus.io', 'wss://nostr-ws-proxy.yy-kast.workers.dev/?url=wss://relay.primal.net'];  const KIND = 4195, PUB_ROOM = 'ZONE-PUBLIC';
   const HACK_RANGE_M = 30;
   const HACK_COOLDOWN_MS = 45 * 60 * 1000;
   const FACTIONS = [
