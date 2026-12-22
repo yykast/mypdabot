@@ -772,8 +772,12 @@
   loadScript('https://telegram.' + 'org/js/telegram-web-app.js', 3000).then(() => {
     if (window.Telegram?.WebApp) { window.Telegram.WebApp.ready(); window.Telegram.WebApp.expand(); }
   });
+  if (!window.NostrTools) {
+    document.getElementById('hdr').innerHTML = '<div style="background:#3a1818;color:#ef5350;padding:10px;font:bold 12px monospace">⚠ ОШИБКА: nostr.bundle.js не загружен</div>';
+  } else if (!S.priv) {
+    S.priv = window.NostrTools.generatePrivateKey(); save();
+  }
 
-  await loadScript("./nostr.bundle.js", 8000);
   if (!window.NostrTools) {
     document.getElementById('hdr').innerHTML = '<div style="background:#3a1818;color:#ef5350;padding:10px;font:bold 12px monospace">⚠ ОШИБКА: Не удалось загрузить крипто-модуль Nostr.</div>';
     return;
