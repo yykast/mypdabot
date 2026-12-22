@@ -30,7 +30,7 @@
     'wss://relay.damus.io',
     'wss://nos.lol'
   ];
-
+  const KIND = 4195, PUB_ROOM = 'ZONE-PUBLIC';
   const HACK_RANGE_M = 30;
   const HACK_COOLDOWN_MS = 45 * 60 * 1000;
   const FACTIONS = [
