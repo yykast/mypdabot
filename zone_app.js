@@ -41,12 +41,12 @@
   ];
   const STATUSES = ['🟢 В сети','🟠 В рейде','🟡 На привале','🔴 Ранен','🆘 SOS'];
   const PIN_META = {
-    ANOMALY:{t:'Аномалия',i:'☢',c:'#FF7043'},STASH:{t:'Тайник',i:'🎒',c:'#CFAF70'},
-    SHELTER:{t:'Укрытие',i:'🛡',c:'#4FC3F7'},DANGER:{t:'Опасность',i:'⚡',c:'#EF5350'},
-    BASE:{t:'База',i:'⛺',c:'#81C784'},QUEST:{t:'Точка задания',i:'🎯',c:'#FFD54F'}
+    ANOMALY:{t:'Аномалия',i:'☢',c:'#FF7043',w:'ANOM'},STASH:{t:'Тайник',i:'🎒',c:'#CFAF70',w:'STASH'},
+    SHELTER:{t:'Укрытие',i:'🛡',c:'#4FC3F7',w:'SHELT'},DANGER:{t:'Опасность',i:'⚡',c:'#EF5350',w:'DANGR'},
+    BASE:{t:'База',i:'⛺',c:'#81C784',w:'BASE'},QUEST:{t:'Точка задания',i:'🎯',c:'#FFD54F',w:'QUEST'}
   };
   const PIN_ALIAS = {ANOM:'ANOMALY',SHELT:'SHELTER',DANGR:'DANGER'};
-  const pinType = code => PIN_ALIAS[code] || code || 'ANOMALY';
+  const pinType = code => PIN_ALIAS[(code || '').toUpperCase()] || (code || 'ANOMALY').toUpperCase();
 
   const S = JSON.parse(localStorage.getItem('zpda_v2') || 'null') || {
     priv: '', call: 'СТАЛКЕР-TG', pass: '', hint: '', fac: 0, st: 0, ru: 0, wallets: {},
@@ -70,7 +70,10 @@
   const isMaster = pk => (pk || '').toLowerCase() === MASTER;
   const isAdmin = pk => { const c = (pk || '').toLowerCase(); return !!c && (isMaster(c) || S.mods.includes(c)); };
   const isBanned = pk => { const c = (pk || '').toLowerCase(); return !!c && !isAdmin(c) && S.bans.includes(c); };
-  const getPub = () => (window.NostrTools && S.priv) ? window.NostrTools.getPublicKey(S.priv) : '';
+  const getPub = () => {
+    const clean = (S.priv || '').trim().toLowerCase();
+    return (window.NostrTools && clean.length === 64) ? window.NostrTools.getPublicKey(clean) : '';
+  };
 
   let tab = 0, netSub = 0, room = PUB_ROOM, dmPeer = 'ALL', dmTitle = '', wikiCat = 'ВСЕ';
   let myLat = 55.0120, myLon = 36.4650, hasGps = false, mapLat = 55.0120, mapLon = 36.4650, mapZoom = 14;
@@ -134,27 +137,43 @@
   }
 
   async function sendPkt(pkt) {
-    if (!window.NostrTools || !S.priv) return null;
+    const priv = (S.priv || '').trim().toLowerCase();
+    if (!window.NostrTools || priv.length !== 64) return null;
     const rm = (pkt.rm || PUB_ROOM).toUpperCase();
     const full = {
       id: crypto.randomUUID().slice(0, 12), ts: Date.now(), tp: pkt.tp || 'MSG',
-      c: S.call, f: S.fac, st: S.st, rk: 120, to: (pkt.to || 'ALL').toUpperCase(),
-      rm, tt: pkt.tt || '', m: pkt.m || '', ex: pkt.ex || '', amt: pkt.amt || 0, xp: pkt.xp || 0, rad: pkt.rad || 40
+      c: (S.call || 'СТАЛКЕР-TG').trim().toUpperCase(), f: S.fac, st: S.st, rk: 120,
+      to: (pkt.to || 'ALL').toUpperCase(), rm, tt: pkt.tt || '', m: pkt.m || '',
+      ex: pkt.ex || '', amt: pkt.amt || 0, xp: pkt.xp || 0, rad: pkt.rad || 40
     };
     if (pkt.lat != null && pkt.lon != null) { full.lat = pkt.lat; full.lon = pkt.lon; }
     const content = await encRoom(JSON.stringify(full), rm);
     const tags = [['t', await roomTag(rm)]];
     if (rm !== PUB_ROOM) tags.push(['t', await roomTag(PUB_ROOM)]);
-    const ev = { kind: KIND, pubkey: getPub(), created_at: Math.floor(Date.now() / 1000), tags, content };
-    ev.id = window.NostrTools.getEventHash(ev);
-    ev.sig = window.NostrTools.getSignature(ev, S.priv);
+    let ev = { kind: KIND, pubkey: getPub(), created_at: Math.floor(Date.now() / 1000), tags, content };
+    if (typeof window.NostrTools.finishEvent === 'function') {
+      ev = window.NostrTools.finishEvent(ev, priv);
+    } else if (typeof window.NostrTools.signEvent === 'function') {
+      ev.id = window.NostrTools.getEventHash(ev);
+      ev.sig = window.NostrTools.signEvent(ev, priv);
+    } else {
+      ev.id = window.NostrTools.getEventHash(ev);
+      ev.sig = window.NostrTools.getSignature(ev, priv);
+    }
+    if (!ev.sig) return null;
     markSeen(ev.id);
     const frame = JSON.stringify(['EVENT', ev]);
     const push = () => Object.values(sockets).forEach(ws => { if (ws.readyState === 1) ws.send(frame); });
     push(); setTimeout(push, 2000);
     return full;
   }
-  async function onEvent(ev) {
+
+  const sendPing = () => sendPkt({
+    tp: 'PING', m: 'В эфире',
+    lat: hasGps ? myLat : undefined,
+    lon: hasGps ? myLon : undefined
+  });
+    async function onEvent(ev) {
     if (!ev || !ev.id || seen.has(ev.id)) return;
     markSeen(ev.id);
     const pk = (ev.pubkey || '').toLowerCase();
@@ -273,7 +292,9 @@
       const mObj = S.msgs.find(m => m.id === p.ex);
       if (mObj && !mObj.m.includes('[TG ✓]')) mObj.m += ' [TG ✓]';
     } else if (tp === 'NEWS') {
-      S.news.unshift({ time, a: p.c, tt: p.tt, b: p.m });
+      if (!S.news.some(x => x.id === p.id || (x.time === time && x.tt === p.tt && x.b === p.m))) {
+        S.news.unshift({ id: p.id, time, a: p.c, tt: p.tt, b: p.m });
+      }
     } else if (tp === 'TX' && toMe && amt > 0 && Date.now() - ts <= 180000) {
       if (S.cancelledTx.includes(p.id)) return;
       sendPkt({ tp: 'TX_ACK', to: pk.toUpperCase(), ex: p.id });
@@ -326,13 +347,20 @@
         if (gen !== connGen) return;
         const ws = new WebSocket(url); sockets[url] = ws;
         const retry = () => { if (!tmr && gen === connGen) { renderHdr(); tmr = setTimeout(() => { tmr = null; open(); }, 4000); } };
-        ws.onopen = () => { if (gen === connGen) { ws.send(sub); renderHdr(); } else ws.close(); };
+        ws.onopen = () => {
+          if (gen === connGen) {
+            ws.send(sub);
+            renderHdr();
+            if (Object.values(sockets).filter(w => w.readyState === 1).length === 1) sendPing();
+          } else ws.close();
+        };
         ws.onclose = ws.onerror = retry;
         ws.onmessage = e => { if (gen === connGen) { try { const a = JSON.parse(e.data); if (a[0] === 'EVENT' && a[2]) onEvent(a[2]); } catch (_) {} } };
       };
       open();
     });
   }
+
   function renderEmit() {
     const el = document.getElementById('emitBar');
     if (!el) return;
@@ -353,10 +381,13 @@
   }, 1000);
 
   setInterval(() => {
+    if (Object.values(sockets).some(w => w.readyState === 1)) sendPing();
+  }, 45000);
+  setInterval(() => {
     if (S.pins.some(p => p.exp > 0 && Date.now() >= p.exp)) {
       S.pins = S.pins.filter(p => !(p.exp > 0 && Date.now() >= p.exp));
       save();
-      if (tab === 0) drawMap();
+      if (tab === 0) render();
     }
     if (activeHack) {
       activeHack.sec--;
@@ -454,6 +485,7 @@
       ctx.strokeStyle = m.c + 'aa'; ctx.lineWidth = 1.5; ctx.stroke();
     });
 
+    const labelsRects = [];
     const badge = (la, lo, col, ico, lbl, sub, pinObj) => {
       const p = toW(la, lo), sx = p.x - lw, sy = p.y - tw;
       if (sx < -30 || sx > w + 30 || sy < -30 || sy > h + 30) return;
@@ -463,7 +495,10 @@
       ctx.font = 'bold 14px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = col; ctx.fillText(ico, sx, sy + 1);
       ctx.font = 'bold 11px monospace'; ctx.textAlign = 'left';
-      ctx.fillText(lbl, sx + 17, sy + 1);
+      let ly = sy + 1;
+      while (labelsRects.some(r => Math.abs(r.x - (sx + 17)) < 85 && Math.abs(r.y - ly) < 14)) ly += 14;
+      labelsRects.push({ x: sx + 17, y: ly });
+      ctx.fillText(lbl, sx + 17, ly);
       hits.push({ sx, sy, la, lo, lbl, sub, pin: pinObj || null });
     };
 
@@ -546,6 +581,7 @@
     box.querySelector('#mpCan').onclick = () => box.remove();
     box.querySelector('#mpOk').onclick = async () => {
       const code = selType.value;
+      const wireCode = PIN_META[code]?.w || code;
       const useGps = box.querySelector('input[name="mpSrc"]:checked')?.value === 'gps' && hasGps;
       const la = useGps ? myLat : mapLat, lo = useGps ? myLon : mapLon;
       const tt = box.querySelector('#mpTit').value.trim() || PIN_META[code].t;
@@ -554,7 +590,7 @@
       const ttlMs = parseInt(selTtl.value || '86400000', 10);
       const exp = ttlMs > 0 ? Date.now() + ttlMs : 0;
       const pid = crypto.randomUUID().slice(0, 10);
-      const pkt = await sendPkt({ tp: 'PIN', tt, m: d, lat: la, lon: lo, rad, ex: `${code}|${pid}|${exp}` });
+      const pkt = await sendPkt({ tp: 'PIN', tt, m: d, lat: la, lon: lo, rad, ex: `${wireCode}|${pid}|${exp}` });
       if (pkt) { S.pins.unshift({ id: pid, tp: code, tt, d, lat: la, lon: lo, rad, exp, a: S.call, apk: getPub().toLowerCase() }); save(); }
       box.remove(); render();
     };
@@ -604,9 +640,21 @@
     renderHdr(); renderNav();
     const scr = document.getElementById('scr'), myPk = getPub().toLowerCase(), myAdm = isAdmin(myPk);
     if (tab === 0) {
+      const peerRows = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== myPk && p.lat && p.lon).map(p => {
+        const fc = FACTIONS[p.f] || FACTIONS[0];
+        const d = hasGps ? ` [${Math.round(distM(myLat, myLon, p.lat, p.lon))} м]` : '';
+        return `<div class="p-card" style="padding:6px 8px;margin-bottom:4px;color:${fc.c};font-size:11px;font-weight:bold;cursor:pointer" data-fly="${p.lat},${p.lon}">👤 ${esc(p.c)}${d}</div>`;
+      }).join('');
+      const pinRows = S.pins.map(p => {
+        const m = PIN_META[p.tp] || PIN_META.ANOMALY;
+        const d = hasGps ? ` [${Math.round(distM(myLat, myLon, p.lat, p.lon))} м]` : '';
+        return `<div class="p-card" style="padding:6px 8px;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;cursor:pointer" data-pid="${esc(p.id)}"><span style="color:${m.c};font-size:11px;font-weight:bold">${m.i} ${esc(p.tt)}${d}</span><span style="color:#86948e;font-size:10px">${esc(p.a)}</span></div>`;
+      }).join('');
+      const listHtml = (peerRows + pinRows) || '<div style="color:#86948e;font-size:11px;padding:4px">На карте пока нет меток и сталкеров рядом.</div>';
+
       scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px">
         <div style="background:#181e1c;border:1px solid #3c4844;padding:4px 8px;font-size:10px;color:#cfaf70;margin-bottom:5px;border-radius:4px" id="mAim">ПРИЦЕЛ: ${mapLat.toFixed(4)}, ${mapLon.toFixed(4)}</div>
-        <div style="position:relative;flex:1;border:1px solid #3c4844;border-radius:5px;overflow:hidden">
+        <div style="position:relative;height:52%;min-height:190px;border:1px solid #3c4844;border-radius:5px;overflow:hidden">
           <canvas id="mCvs" style="width:100%;height:100%;display:block;touch-action:none"></canvas>
           <div style="position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:4px">
             <div class="p-btn p-act" id="bMe"><span>◎ Я</span></div>
@@ -614,17 +662,34 @@
             <div class="p-btn" id="zOut"><span>-</span></div>
           </div>
         </div>
-        <div style="display:flex;gap:6px;margin-top:6px">
+        <div style="display:flex;gap:6px;margin:6px 0">
           <div class="p-btn p-grn" style="flex:1" id="bGps"><span>📍 МАЯК В СЕТЬ</span></div>
           <div class="p-btn p-act" style="flex:1" id="bPin"><span>📌 МЕТКА НА КАРТУ</span></div>
         </div>
+        <div style="flex:1;overflow-y:auto">${listHtml}</div>
       </div>`;
       drawMap();
       const cvs = document.getElementById('mCvs');
-      let drag = null, moved = false;
-      cvs.onpointerdown = e => { drag = { x: e.clientX, y: e.clientY, la: mapLat, lo: mapLon }; moved = false; };
+      let drag = null, moved = false, pinchD0 = 0, pinchZ0 = mapZoom;
+      cvs.ontouchstart = e => {
+        if (e.touches.length === 2) {
+          drag = null;
+          pinchD0 = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+          pinchZ0 = mapZoom;
+        }
+      };
+      cvs.ontouchmove = e => {
+        if (e.touches.length === 2 && pinchD0 > 0) {
+          e.preventDefault();
+          const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+          const nz = Math.max(4, Math.min(18, Math.round(pinchZ0 + Math.log2(d / pinchD0))));
+          if (nz !== mapZoom) { mapZoom = nz; drawMap(); }
+        }
+      };
+      cvs.ontouchend = () => { pinchD0 = 0; };
+      cvs.onpointerdown = e => { if (pinchD0) return; drag = { x: e.clientX, y: e.clientY, la: mapLat, lo: mapLon }; moved = false; };
       cvs.onpointermove = e => {
-        if (!drag) return;
+        if (!drag || pinchD0) return;
         if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) moved = true;
         const k = 360 / (Math.pow(2, mapZoom) * 256);
         mapLon = drag.lo - (e.clientX - drag.x) * k;
@@ -640,110 +705,25 @@
         drag = null;
       };
       cvs.onpointercancel = () => { drag = null; };
+      scr.querySelectorAll('[data-fly]').forEach(el => el.onclick = () => {
+        const [la, lo] = el.dataset.fly.split(',').map(Number);
+        mapLat = la; mapLon = lo; mapZoom = 16; drawMap();
+      });
+      scr.querySelectorAll('[data-pid]').forEach(el => el.onclick = () => {
+        const p = S.pins.find(x => x.id === el.dataset.pid); if (!p) return;
+        mapLat = p.lat; mapLon = p.lon; mapZoom = 16; drawMap();
+        const m = PIN_META[p.tp] || PIN_META.ANOMALY;
+        showHitModal({ la: p.lat, lo: p.lon, lbl: `${m.i} ${p.tt}`, sub: `${m.t} • радиус ${p.rad || 40} м • от ${p.a}${p.d ? '\n' + p.d : ''}`, pin: p });
+      });
       document.getElementById('bMe').onclick = () => { if (!hasGps) { startGps(); return; } mapLat = myLat; mapLon = myLon; mapZoom = 16; drawMap(); };
       document.getElementById('zIn').onclick = () => { mapZoom = Math.min(18, mapZoom + 1); drawMap(); };
       document.getElementById('zOut').onclick = () => { mapZoom = Math.max(4, mapZoom - 1); drawMap(); };
       document.getElementById('bGps').onclick = async () => { if (!hasGps) { startGps(); return; } await sendPkt({ tp: 'GPS', m: 'Координаты маяка', lat: myLat, lon: myLon }); alert('📍 Координаты отправлены'); };
       document.getElementById('bPin').onclick = openPinModal;
     } else if (tab === 1) {
-      const keepFocus = document.activeElement?.id === 'cInp', keepVal = keepFocus ? document.getElementById('cInp').value : '';
-      const curRm = S.rooms.find(x => x.code === room), rmTitle = room === PUB_ROOM ? PUB_ROOM : (curRm?.alias || room);
-      const isDm = dmPeer !== 'ALL';
-      const subBar = `<div style="display:flex;gap:5px;margin-bottom:5px">${['💬 ЧАТЫ', '📰 СВОДКА', '👥 КОНТАКТЫ'].map((t, i) => `<div class="p-btn ${netSub === i ? 'p-act' : ''}" style="flex:1" data-ns="${i}"><span>${t}</span></div>`).join('')}</div>`;
-      const chBar = netSub === 0 ? `<div style="display:flex;gap:5px;overflow-x:auto;margin-bottom:5px"><div class="chip ${!isDm && room === PUB_ROOM ? 'act' : ''}" data-rm="${PUB_ROOM}">📡 ${PUB_ROOM}</div>${S.rooms.map(r => `<div class="chip ${!isDm && room === r.code ? 'act' : ''}" data-rm="${esc(r.code)}">🔒 ${esc(r.alias || r.code)}</div>`).join('')}<div class="chip" id="addRm">+ КАНАЛ</div></div>` : '';
-      const dmBar = (netSub === 0 && isDm) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#1d2a24;border:1px solid #7fb069;padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:#7fb069;font-size:11px;font-weight:bold">🔒 ЛС: ${esc(dmTitle)}</span><div style="display:flex;gap:4px"><div class="p-btn p-act" id="bTx"><span>💸 RU</span></div><div class="p-btn p-red" id="bHk"><span>⚡ ВЗЛОМ</span></div><div class="p-btn" id="bClrDm"><span>🧹</span></div></div></div>` : '';
-      const chCfgBar = (netSub === 0 && !isDm && room !== PUB_ROOM) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#222018;border:1px solid #cfaf70;padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:#cfaf70;font-size:11px">🔒 ${esc(rmTitle)} [${esc(room)}]</span><div style="display:flex;gap:4px"><div class="p-btn p-grn" id="bInv"><span>➕ ПОЗВАТЬ</span></div><div class="p-btn" id="bChCfg"><span>⚙</span></div></div></div>` : '';
-      const micOk = window.ZPDA_RADIO?.isMicReady();
-      const micBtn = micOk ? `<div class="p-btn" id="bMic" style="border-color:#7fb069;color:#7fb069"><span>🎙</span></div>` : `<div class="p-btn p-act" id="bMicOn"><span>🎤 ВКЛ</span></div>`;
-      const inBar = netSub === 0 ? `<div style="display:flex;gap:5px;padding-top:6px"><input id="cInp" class="p-inp" style="flex:1" placeholder="Передача в ${esc(isDm ? dmTitle : rmTitle)}...">${micBtn}<div class="p-btn p-act" id="bSnd"><span>➤</span></div></div>` : '';
-
-      let body = '';
-      if (netSub === 0) body = `<div id="cBox" style="flex:1;overflow-y:auto"></div>`;
-      else if (netSub === 1) body = `<div style="flex:1;overflow-y:auto">${S.news.length ? S.news.map(n => `<div class="p-card"><div style="color:#cfaf70;font-weight:bold">[${esc(n.time)}] ${esc(n.a)}: ${esc(n.tt)}</div><div style="margin-top:3px">${esc(n.b)}</div></div>`).join('') : 'Сводок пока нет.'}</div>`;
-      else {
-        const list = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== myPk);
-        body = `<div style="flex:1;overflow-y:auto">${list.length ? list.map(p => {
-          const fc = FACTIONS[p.f] || FACTIONS[0], d = (hasGps && p.lat) ? ` • ${Math.round(distM(myLat, myLon, p.lat, p.lon))} м` : '';
-          return `<div class="p-card"><div style="color:${fc.c};font-weight:bold">${esc(p.c)} [${fc.t}]${p.unr ? ` (+${p.unr})` : ''}</div><div style="font-size:10px;color:#86948e">${STATUSES[p.st] || ''}${d}</div><div style="display:flex;gap:5px;margin-top:6px"><div class="p-btn p-grn" style="flex:1" data-dm="${esc(p.pk)}"><span>💬 ЛС</span></div><div class="p-btn p-act" style="flex:1" data-ptx="${esc(p.pk)}"><span>💸 RU</span></div><div class="p-btn p-red" style="flex:1" data-phk="${esc(p.pk)}"><span>⚡ ВЗЛОМ</span></div></div></div>`;
-        }).join('') : 'В эфире пока никого нет.'}</div>`;
-      }
-      scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px">${subBar}${chBar}${dmBar}${chCfgBar}${body}${inBar}</div>`;
-      scr.querySelectorAll('[data-ns]').forEach(b => b.onclick = () => { netSub = +b.dataset.ns; render(); });
-      scr.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { room = b.dataset.rm; dmPeer = 'ALL'; render(); });
-      scr.querySelectorAll('[data-dm]').forEach(b => b.onclick = () => { const p = S.peers[b.dataset.dm]; if (!p) return; p.unr = 0; dmPeer = p.pk; dmTitle = p.c; netSub = 0; save(); render(); });
-      scr.querySelectorAll('[data-phk]').forEach(b => b.onclick = () => { const p = S.peers[b.dataset.phk]; if (p) startHack(p); });
-      scr.querySelectorAll('[data-ptx]').forEach(b => b.onclick = () => { const p = S.peers[b.dataset.ptx]; if (!p) return; dmPeer = p.pk; dmTitle = p.c; netSub = 0; render(); document.getElementById('bTx')?.click(); });
-      if (netSub === 0) renderChatOnly();
-
-      const arm = document.getElementById('addRm');
-      if (arm) arm.onclick = () => {
-        const c = (prompt('Код закрытого канала:') || '').trim().toUpperCase().slice(0, 24);
-        if (c && c !== PUB_ROOM && !S.rooms.some(x => x.code === c)) { S.rooms.push({ code: c, alias: c }); room = c; dmPeer = 'ALL'; save(); connect(); render(); }
-      };
-      const binv = document.getElementById('bInv');
-      if (binv) binv.onclick = async () => {
-        const list = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== myPk);
-        if (!list.length) { alert('Список контактов пуст'); return; }
-        const pick = prompt('Кого позвать? Введите номер:\n' + list.map((p, i) => `${i + 1}. ${p.c}`).join('\n'));
-        const target = list[parseInt(pick || '0', 10) - 1]; if (!target) return;
-        await sendPkt({ tp: 'ROOM_INV', to: target.pk.toUpperCase(), rm: PUB_ROOM, tt: rmTitle, m: `Приглашение в закрытый канал ${room}`, ex: room });
-        alert(`📡 Приглашение отправлено для ${target.c}`);
-      };
-      const bcfg = document.getElementById('bChCfg');
-      if (bcfg) bcfg.onclick = () => {
-        const act = prompt(`Канал ${rmTitle} [${room}]:\n1 — Переименовать ярлык\n2 — Очистить историю канала\n3 — Покинуть и удалить канал`);
-        if (act === '1' && curRm) { const nw = (prompt('Новое название канала:', rmTitle) || '').trim().slice(0, 22); if (nw) { curRm.alias = nw; save(); render(); } }
-        else if (act === '2') { S.msgs = S.msgs.filter(m => !(m.to === 'ALL' && m.rm === room)); save(); render(); }
-        else if (act === '3') { S.rooms = S.rooms.filter(x => x.code !== room); room = PUB_ROOM; save(); connect(); render(); }
-      };
-      const btx = document.getElementById('bTx');
-      if (btx) btx.onclick = async () => {
-        const amt = parseInt(prompt(`Перевод для ${dmTitle} (есть ${S.ru} RU):`, '100') || '0', 10);
-        if (!amt || amt <= 0 || amt > S.ru) return;
-        const pkt = await sendPkt({ tp: 'TX', to: dmPeer.toUpperCase(), tt: dmTitle, m: 'Перевод RU', amt }); if (!pkt) return;
-        S.ru -= amt; S.escrow.push({ id: pkt.id, to: dmTitle, amt, ts: Date.now() });
-        S.msgs.push({ id: pkt.id, time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: dmPeer, rm: PUB_ROOM, m: `💸 Перевод ${amt} RU — ⏳ ожидание...`, out: true });
-        save(); render();
-      };
-      const bhk = document.getElementById('bHk');
-      if (bhk) bhk.onclick = () => { const p = S.peers[dmPeer]; if (p) startHack(p); };
-      const bclr = document.getElementById('bClrDm');
-      if (bclr) bclr.onclick = () => {
-        if (!confirm(`Удалить переписку с ${dmTitle} и закрыть вкладку ЛС?`)) return;
-        S.msgs = S.msgs.filter(m => !(m.to !== 'ALL' && (m.pk === dmPeer || m.to === dmPeer)));
-        if (S.peers[dmPeer]) S.peers[dmPeer].unr = 0; dmPeer = 'ALL'; room = PUB_ROOM; save(); render();
-      };
-      const sendFn = async () => {
-        const inp = document.getElementById('cInp'), txt = inp ? inp.value.trim() : '';
-        if (!txt) return;
-        const pkt = await sendPkt({ tp: 'MSG', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, m: txt });
-        if (!pkt) return;
-        S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: isDm ? dmPeer : 'ALL', rm: pkt.rm, m: pkt.m, out: true });
-        save(); render();
-      };
-      const bs = document.getElementById('bSnd'); if (bs) bs.onclick = sendFn;
-      const bMicOn = document.getElementById("bMicOn");
-      if (bMicOn) bMicOn.onclick = async () => { try { await window.ZPDA_RADIO?.requestMic(); render(); } catch (_) { alert("Нет доступа к микрофону"); } };
-      const bmic = document.getElementById("bMic");
-      if (bmic) {
-        bmic.style.touchAction = "none";
-        bmic.onpointerdown = e => {
-          e.preventDefault(); try { bmic.setPointerCapture(e.pointerId); } catch (_) {}
-          if (window.ZPDA_RADIO) ZPDA_RADIO.handleMicDown(bmic, async (b64, sec) => {
-            const pkt = await sendPkt({ tp: 'VOICE', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, ex: b64, amt: sec });
-            if (!pkt) return;
-            S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: isDm ? dmPeer : 'ALL', adm: myAdm, rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, vb: b64, vs: sec, out: true });
-            save(); render();
-          });
-        };
-        bmic.onpointerup = bmic.onpointercancel = () => { if (window.ZPDA_RADIO) ZPDA_RADIO.handleMicUp(bmic); };
-      }
-      if (keepFocus) { const inp2 = document.getElementById('cInp'); if (inp2) { inp2.value = keepVal; inp2.focus(); } }
-    } else if (tab === 2) {
       const stN = ['ДОСТУПНО', 'В РАБОТЕ', 'ВЫПОЛНЕНО', 'ПРОВАЛЕНО'];
       const html = S.quests.length ? S.quests.map(q => {
         const bTake = q.st === 0 ? `<div class="p-btn p-act" data-qt="${esc(q.id)}"><span>ПРИНЯТЬ</span></div>` : '';
-
         const bDone = q.st === 1 ? `<div class="p-btn p-grn" data-qd="${esc(q.id)}"><span>✅ СДАТЬ</span></div>` : '';
         const bRev = (q.st === 1 && q.rev && q.ipk === myPk) ? `<div class="p-btn p-grn" data-qrev="${esc(q.id)}"><span>✔ ПРИНЯТЬ СДАЧУ</span></div><div class="p-btn p-red" data-qrej="${esc(q.id)}"><span>✖ ОТКЛОНИТЬ</span></div>` : '';
         const bMap = q.lat ? `<div class="p-btn" data-qm="${esc(q.id)}"><span>🎯 КАРТА</span></div>` : '';
@@ -774,20 +754,24 @@
     } else {
       scr.innerHTML = `<div style="padding:6px;overflow-y:auto;height:100%"><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">🔐 ВХОД ПО ПОЗЫВНОМУ И ПАРОЛЮ</div><input class="p-inp" id="pCall" value="${esc(S.call)}" placeholder="Позывной" style="margin-bottom:6px"><input class="p-inp" id="pPass" type="password" value="${esc(S.pass || '')}" placeholder="Пароль (мин. 4 символа)" style="margin-bottom:6px"><input class="p-inp" id="pHint" value="${esc(S.hint || '')}" placeholder="Подсказка (необязательно)" style="margin-bottom:6px"><div class="p-btn p-act" id="pLogin"><span>🔑 ВОЙТИ / ЗАКРЕПИТЬ ПОЗЫВНОЙ</span></div><div class="p-btn" id="pRename" style="margin-top:6px"><span>✏️ СМЕНИТЬ ПОЗЫВНОЙ</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">СТАТУС И ГРУППИРОВКА</div><select class="p-inp" id="pFac" style="margin-bottom:6px">${FACTIONS.map((f, i) => `<option value="${i}" ${S.fac === i ? 'selected' : ''}>${f.t}</option>`).join('')}</select><select class="p-inp" id="pSt" style="margin-bottom:6px">${STATUSES.map((s, i) => `<option value="${i}" ${S.st === i ? 'selected' : ''}>${s}</option>`).join('')}</select><div class="p-btn p-grn" id="pSave"><span>СОХРАНИТЬ СТАТУС</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold">БАЛАНС: ${S.ru} RU • ЯЧЕЙКА: ${S.stash || 0} RU</div><div style="font-size:10px;color:#86948e;word-break:break-all;margin:5px 0">ID: ${getPub()}</div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-act" style="flex:1" id="bToStash"><span>📥 В ЯЧЕЙКУ</span></div><div class="p-btn" style="flex:1" id="bFromStash"><span>📤 СНЯТЬ</span></div></div><div style="display:flex;gap:6px"><div class="p-btn" style="flex:1" id="pExp"><span>🔑 ЭКСПОРТ</span></div><div class="p-btn" style="flex:1" id="pImp"><span>📥 ИМПОРТ</span></div></div></div></div>`;
       const inBase = () => hasGps && S.pins.some(p => p.tp === 'BASE' && p.lat != null && p.lon != null && distM(myLat, myLon, p.lat, p.lon) <= (p.rad || 40));
-      document.getElementById('pSave').onclick = async () => { S.fac = +document.getElementById('pFac').value; S.st = +document.getElementById('pSt').value; save(); await sendPkt({ tp: 'PING', m: 'Обновил статус', lat: hasGps ? myLat : undefined, lon: hasGps ? myLon : undefined }); render(); alert('Статус обновлён'); };
+      document.getElementById('pSave').onclick = async () => { S.fac = +document.getElementById('pFac').value; S.st = +document.getElementById('pSt').value; save(); await sendPing(); render(); alert('Статус обновлён'); };
       document.getElementById("bToStash").onclick = () => { if (!inBase()) { alert("Ячейка доступна только в радиусе Базы"); return; } const amt = parseInt(prompt(`В ячейку (есть ${S.ru} RU):`, "100") || "0", 10); if (amt > 0 && amt <= S.ru) { S.ru -= amt; S.stash = (S.stash || 0) + amt; save(); render(); } };
       document.getElementById("bFromStash").onclick = () => { if (!inBase()) { alert("Ячейка доступна только в радиусе Базы"); return; } const amt = parseInt(prompt(`Снять из ячейки (есть ${S.stash || 0} RU):`, "100") || "0", 10); if (amt > 0 && amt <= (S.stash || 0)) { S.stash -= amt; S.ru += amt; save(); render(); } };
       document.getElementById("pLogin").onclick = async () => {
         const call = (document.getElementById("pCall").value.trim() || "").toUpperCase().slice(0, 18), pass = document.getElementById("pPass").value.trim(), hint = document.getElementById("pHint").value.trim().slice(0, 40);
         if (!call || pass.length < 4) { alert("Укажите позывной и пароль (минимум 4 символа)"); return; }
-        if (S.priv && S.pass === pass) { S.call = call; S.hint = hint; save(); sendPkt({ tp: "PING", m: "Сменил позывной", lat: hasGps ? myLat : undefined, lon: hasGps ? myLon : undefined }); render(); alert("Позывной изменён: " + call); return; }
+        if (S.priv && S.pass === pass) { S.call = call; S.hint = hint; save(); sendPing(); render(); alert("Позывной изменён: " + call); return; }
         const oldPub = getPub(); if (oldPub) S.wallets[oldPub] = S.ru;
-        S.priv = await sha(`STALKER_PDA_ACC:${call}:${pass}`); S.call = call; S.pass = pass; S.hint = hint; S.ru = S.wallets[getPub()] ?? 0;
-        save(); connect(); sendPkt({ tp: "PING", m: "В эфире", lat: hasGps ? myLat : undefined, lon: hasGps ? myLon : undefined }); render(); alert(`✅ Вход выполнен: ${call}`);
+        S.priv = (await sha(`STALKER_PDA_ACC:${call}:${pass}`)).toLowerCase(); S.call = call; S.pass = pass; S.hint = hint; S.ru = S.wallets[getPub()] ?? 0;
+        save(); connect(); sendPing(); render(); alert(`✅ Вход выполнен: ${call}`);
       };
-      document.getElementById("pRename").onclick = () => { const nw = (prompt("Новый позывной:", S.call) || "").trim().toUpperCase().slice(0, 18); if (nw) { S.call = nw; save(); sendPkt({ tp: "PING", m: "Сменил позывной", lat: hasGps ? myLat : undefined, lon: hasGps ? myLon : undefined }); render(); } };
+      document.getElementById("pRename").onclick = () => { const nw = (prompt("Новый позывной:", S.call) || "").trim().toUpperCase().slice(0, 18); if (nw) { S.call = nw; save(); sendPing(); render(); } };
       document.getElementById('pExp').onclick = () => { navigator.clipboard?.writeText(S.priv); alert('Приватный ключ скопирован:\n' + S.priv); };
-      document.getElementById('pImp').onclick = () => { const k = (prompt('Вставьте 64 символа приватного ключа:') || '').trim().toLowerCase(); if (k.length === 64) { S.priv = k; save(); connect(); render(); } };
+      document.getElementById('pImp').onclick = () => {
+        const k = (prompt('Вставьте 64 символа приватного ключа:') || '').trim().toLowerCase().replace(/[^0-9a-f]/g, '');
+        if (k.length === 64) { S.priv = k; save(); connect(); sendPing(); render(); alert('✅ Ключ применён!'); }
+        else if (k) alert('Нужно ровно 64 hex-символа');
+      };
     }
   }
 
@@ -813,7 +797,7 @@
     if (!navigator.geolocation) return;
     const ok = pos => {
       myLat = pos.coords.latitude; myLon = pos.coords.longitude;
-      if (!hasGps) { mapLat = myLat; mapLon = myLon; hasGps = true; if (tab === 0) drawMap(); }
+      if (!hasGps) { mapLat = myLat; mapLon = myLon; hasGps = true; if (tab === 0) drawMap(); sendPing(); }
       checkGeiger();
     };
     navigator.geolocation.getCurrentPosition(ok, () => {}, { enableHighAccuracy: true, maximumAge: 15000, timeout: 10000 });
@@ -830,7 +814,7 @@
     document.getElementById('hdr').innerHTML = '⚠ ОШИБКА: nostr.bundle.js не загружен';
     return;
   }
-  if (!S.priv) { S.priv = window.NostrTools.generatePrivateKey(); save(); }
+  if (!S.priv || S.priv.length !== 64) { S.priv = window.NostrTools.generatePrivateKey().toLowerCase(); save(); }
   try {
     const wr = await fetch('wiki.json');
     if (wr.ok) {
