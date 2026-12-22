@@ -42,7 +42,7 @@
   const STATUSES = ['🟢 В сети','🟠 В рейде','🟡 На привале','🔴 Ранен','🆘 SOS'];
   const PIN_META = {
     ANOMALY:{t:'Аномалия',i:'☢',c:'#FF7043'},STASH:{t:'Тайник',i:'🎒',c:'#CFAF70'},
-    SHELTER:{t:'Укрытие',i:'🛡',c:'#4FC3F7'},DANGER:{t:'Опасность',i:'⚠️',c:'#EF5350'},
+    SHELTER:{t:'Укрытие',i:'🛡',c:'#4FC3F7'},DANGER:{t:'Опасность',i:'⚡',c:'#EF5350'},
     BASE:{t:'База',i:'⛺',c:'#81C784'},QUEST:{t:'Точка задания',i:'🎯',c:'#FFD54F'}
   };
   const PIN_ALIAS = {ANOM:'ANOMALY',SHELT:'SHELTER',DANGR:'DANGER'};
@@ -50,10 +50,11 @@
 
   const S = JSON.parse(localStorage.getItem('zpda_v2') || 'null') || {
     priv: '', call: 'СТАЛКЕР-TG', pass: '', hint: '', fac: 0, st: 0, ru: 0, wallets: {},
-    rooms: [], msgs: [], news: [], pins: [], quests: [], wiki: [], peers: {}, escrow: [], mods: [], bans: [],
+    rooms: [], msgs: [], news: [], pins: [], delPins: [], quests: [], wiki: [], peers: {}, escrow: [], mods: [], bans: [],
     robLog: [], cancelledTx: [], emit: null, stash: 0
   };
   S.wallets = S.wallets || {};
+  S.delPins = Array.isArray(S.delPins) ? S.delPins : [];
   S.mods = Array.isArray(S.mods) ? S.mods : [];
   S.bans = Array.isArray(S.bans) ? S.bans : [];
   S.robLog = Array.isArray(S.robLog) ? S.robLog : [];
@@ -65,7 +66,7 @@
   S.st = (S.st === 0 || S.st) ? S.st : 0;
   S.ru = Number(S.ru) || 0;
   S.stash = Number(S.stash) || 0;
-  const save = () => { S.msgs = S.msgs.slice(-150); localStorage.setItem('zpda_v2', JSON.stringify(S)); };
+  const save = () => { S.msgs = S.msgs.slice(-150); S.delPins = S.delPins.slice(-300); localStorage.setItem('zpda_v2', JSON.stringify(S)); };
   const isMaster = pk => (pk || '').toLowerCase() === MASTER;
   const isAdmin = pk => { const c = (pk || '').toLowerCase(); return !!c && (isMaster(c) || S.mods.includes(c)); };
   const isBanned = pk => { const c = (pk || '').toLowerCase(); return !!c && !isAdmin(c) && S.bans.includes(c); };
@@ -153,7 +154,7 @@
     push(); setTimeout(push, 2000);
     return full;
   }
-async function onEvent(ev) {
+  async function onEvent(ev) {
     if (!ev || !ev.id || seen.has(ev.id)) return;
     markSeen(ev.id);
     const pk = (ev.pubkey || '').toLowerCase();
@@ -217,13 +218,17 @@ async function onEvent(ev) {
         room = invCode; dmPeer = 'ALL'; save(); connect(); render();
       }
     } else if (tp === 'PIN') {
-      const [codeRaw, pid] = (p.ex || '').split('|');
+      const [codeRaw, pid, expStr] = (p.ex || '').split('|');
       const code = pinType(codeRaw);
       const rad = Number(p.rad ?? p.r) || 40;
-      if (p.lat && p.lon && !S.pins.some(x => x.id === pid)) {
-        S.pins.unshift({ id: pid || p.id, tp: code, tt: p.tt, d: p.m, lat: p.lat, lon: p.lon, rad, a: p.c, apk: pk });
+      const exp = Number(expStr) || 0;
+      const id = pid || p.id;
+      if (exp > 0 && Date.now() >= exp) return;
+      if (p.lat && p.lon && !S.delPins.includes(id) && !S.pins.some(x => x.id === id)) {
+        S.pins.unshift({ id, tp: code, tt: p.tt, d: p.m, lat: p.lat, lon: p.lon, rad, exp, a: p.c, apk: pk });
       }
     } else if (tp === 'PIN_DEL') {
+      if (p.ex && !S.delPins.includes(p.ex)) S.delPins.push(p.ex);
       S.pins = S.pins.filter(x => x.id !== p.ex);
     } else if (tp === 'QUEST') {
       const [qid, code, multi, expAt] = (p.ex || '').split('|');
@@ -348,6 +353,11 @@ async function onEvent(ev) {
   }, 1000);
 
   setInterval(() => {
+    if (S.pins.some(p => p.exp > 0 && Date.now() >= p.exp)) {
+      S.pins = S.pins.filter(p => !(p.exp > 0 && Date.now() >= p.exp));
+      save();
+      if (tab === 0) drawMap();
+    }
     if (activeHack) {
       activeHack.sec--;
       if (activeHack.sec <= 0) {
@@ -450,9 +460,9 @@ async function onEvent(ev) {
       ctx.beginPath(); ctx.arc(sx, sy, 13, 0, Math.PI * 2);
       ctx.fillStyle = '#181e1c'; ctx.fill();
       ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
-      ctx.font = '13px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(ico, sx, sy + 1);
-      ctx.font = 'bold 11px monospace'; ctx.textAlign = 'left'; ctx.fillStyle = col;
+      ctx.font = 'bold 14px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = col; ctx.fillText(ico, sx, sy + 1);
+      ctx.font = 'bold 11px monospace'; ctx.textAlign = 'left';
       ctx.fillText(lbl, sx + 17, sy + 1);
       hits.push({ sx, sy, la, lo, lbl, sub, pin: pinObj || null });
     };
@@ -500,6 +510,13 @@ async function onEvent(ev) {
     activeHack = { sid, peerPk: peer.pk, peerCall: peer.c, sec: 20, isAttacker: true };
     renderHdr();
   }
+  function fmtPinLeft(exp) {
+    if (!exp || exp <= 0) return ' • бессрочно';
+    const sec = Math.max(0, Math.floor((exp - Date.now()) / 1000));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+    return h >= 24 ? ` • ${Math.floor(h / 24)}д ${h % 24}ч` : (h > 0 ? ` • ${h}ч ${m}м` : ` • ${m}м`);
+  }
+
   function openPinModal() {
     const isAdm = isAdmin(getPub());
     const types = Object.entries(PIN_META).filter(([k]) => k !== 'QUEST' && (k !== 'BASE' || isAdm));
@@ -512,32 +529,45 @@ async function onEvent(ev) {
       <label style="display:block;font-size:11px;margin:4px 0 6px"><input type="radio" name="mpSrc" value="gps" ${hasGps ? '' : 'disabled'}> 📍 По моим GPS (${myLat.toFixed(4)}, ${myLon.toFixed(4)})</label>
       <input id="mpTit" class="p-inp" placeholder="Название точки" style="margin-bottom:6px">
       <input id="mpDesc" class="p-inp" placeholder="Примечание" style="margin-bottom:6px">
-      <input id="mpRad" class="p-inp" type="number" value="40" placeholder="Радиус зоны в метрах (10–500)" style="margin-bottom:8px">
+      <div style="display:flex;gap:6px;margin-bottom:8px">
+        <input id="mpRad" class="p-inp" type="number" value="40" placeholder="Радиус (м)" style="flex:1">
+        <select id="mpTtl" class="p-inp" style="flex:1.2">
+          <option value="3600000">Срок: 1 час</option>
+          <option value="86400000" selected>Срок: Сутки (24 ч)</option>
+          <option value="604800000">Срок: Неделя (7 дн.)</option>
+          <option value="0">Срок: Бессрочно</option>
+        </select>
+      </div>
       <div style="display:flex;gap:6px"><div class="p-btn" style="flex:1" id="mpCan"><span>Отмена</span></div><div class="p-btn p-act" style="flex:1" id="mpOk"><span>Установить</span></div></div>
     </div>`;
     document.body.appendChild(box);
+    const selType = box.querySelector('#mpType'), selTtl = box.querySelector('#mpTtl');
+    selType.onchange = () => { if (selType.value === 'BASE') selTtl.value = '0'; };
     box.querySelector('#mpCan').onclick = () => box.remove();
     box.querySelector('#mpOk').onclick = async () => {
-      const code = box.querySelector('#mpType').value;
+      const code = selType.value;
       const useGps = box.querySelector('input[name="mpSrc"]:checked')?.value === 'gps' && hasGps;
       const la = useGps ? myLat : mapLat, lo = useGps ? myLon : mapLon;
       const tt = box.querySelector('#mpTit').value.trim() || PIN_META[code].t;
       const d = box.querySelector('#mpDesc').value.trim();
       const rad = Math.max(10, Math.min(500, parseInt(box.querySelector('#mpRad').value || '40', 10) || 40));
+      const ttlMs = parseInt(selTtl.value || '86400000', 10);
+      const exp = ttlMs > 0 ? Date.now() + ttlMs : 0;
       const pid = crypto.randomUUID().slice(0, 10);
-      const pkt = await sendPkt({ tp: 'PIN', tt, m: d, lat: la, lon: lo, rad, ex: `${code}|${pid}` });
-      if (pkt) { S.pins.unshift({ id: pid, tp: code, tt, d, lat: la, lon: lo, rad, a: S.call, apk: getPub().toLowerCase() }); save(); }
+      const pkt = await sendPkt({ tp: 'PIN', tt, m: d, lat: la, lon: lo, rad, ex: `${code}|${pid}|${exp}` });
+      if (pkt) { S.pins.unshift({ id: pid, tp: code, tt, d, lat: la, lon: lo, rad, exp, a: S.call, apk: getPub().toLowerCase() }); save(); }
       box.remove(); render();
     };
   }
 
   function showHitModal(h) {
     const canDel = h.pin && (isAdmin(getPub()) || h.pin.apk === getPub().toLowerCase() || h.pin.a === S.call);
+    const ttlTxt = h.pin ? fmtPinLeft(h.pin.exp) : '';
     const box = document.createElement('div');
     box.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:1000;display:flex;align-items:center;justify-content:center;padding:12px';
     box.innerHTML = `<div class="p-card" style="max-width:340px;width:100%;border-color:#cfaf70">
       <div style="color:#cfaf70;font-weight:bold;margin-bottom:4px">${esc(h.lbl)}</div>
-      <div style="white-space:pre-wrap;font-size:11px;margin-bottom:6px">${esc(h.sub)}</div>
+      <div style="white-space:pre-wrap;font-size:11px;margin-bottom:6px">${esc(h.sub + ttlTxt)}</div>
       <div style="font-size:10px;color:#86948e;margin-bottom:8px">Координаты: ${h.la.toFixed(5)}, ${h.lo.toFixed(5)}</div>
       <div style="display:flex;gap:6px">${canDel ? '<div class="p-btn p-red" style="flex:1" id="hmDel"><span>🗑 Удалить</span></div>' : ''}<div class="p-btn" style="flex:1" id="hmCls"><span>Закрыть</span></div></div>
     </div>`;
@@ -545,6 +575,7 @@ async function onEvent(ev) {
     box.querySelector('#hmCls').onclick = () => box.remove();
     const delBtn = box.querySelector('#hmDel');
     if (delBtn && h.pin) delBtn.onclick = async () => {
+      if (!S.delPins.includes(h.pin.id)) S.delPins.push(h.pin.id);
       S.pins = S.pins.filter(x => x.id !== h.pin.id);
       await sendPkt({ tp: 'PIN_DEL', ex: h.pin.id });
       save(); box.remove(); render();
@@ -554,7 +585,7 @@ async function onEvent(ev) {
   function renderChatOnly() {
     const cb = document.getElementById('cBox');
     if (!cb) return;
-    const isDm = dmPeer !== 'ALL', myPk = getPub().toLowerCase(), myAdm = isAdmin(myPk);
+    const isDm = dmPeer !== 'ALL', myPk = getPub().toLowerCase();
     const list = S.msgs.filter(m => isDm ? (m.to !== 'ALL' && (m.pk === dmPeer || m.to === dmPeer)) : (m.to === 'ALL' && m.rm === room));
     cb.innerHTML = list.map(m => {
       const col = m.adm ? '#cfaf70' : (FACTIONS[m.f]?.c || '#dce3df');
@@ -600,14 +631,15 @@ async function onEvent(ev) {
         mapLat = Math.max(-85, Math.min(85, drag.la + (e.clientY - drag.y) * k * Math.cos(drag.la * Math.PI / 180)));
         drawMap();
       };
-      cvs.onpointerup = cvs.onpointercancel = e => {
+      cvs.onpointerup = e => {
         if (drag && !moved) {
           const r = cvs.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-          const hit = [...hits].reverse().find(h => Math.hypot(x - h.sx, y - h.sy) <= 22);
+          const hit = [...hits].reverse().find(h => Math.hypot(x - h.sx, y - h.sy) <= 36);
           if (hit) showHitModal(hit);
         }
         drag = null;
       };
+      cvs.onpointercancel = () => { drag = null; };
       document.getElementById('bMe').onclick = () => { if (!hasGps) { startGps(); return; } mapLat = myLat; mapLon = myLon; mapZoom = 16; drawMap(); };
       document.getElementById('zIn').onclick = () => { mapZoom = Math.min(18, mapZoom + 1); drawMap(); };
       document.getElementById('zOut').onclick = () => { mapZoom = Math.max(4, mapZoom - 1); drawMap(); };
@@ -711,6 +743,7 @@ async function onEvent(ev) {
       const stN = ['ДОСТУПНО', 'В РАБОТЕ', 'ВЫПОЛНЕНО', 'ПРОВАЛЕНО'];
       const html = S.quests.length ? S.quests.map(q => {
         const bTake = q.st === 0 ? `<div class="p-btn p-act" data-qt="${esc(q.id)}"><span>ПРИНЯТЬ</span></div>` : '';
+
         const bDone = q.st === 1 ? `<div class="p-btn p-grn" data-qd="${esc(q.id)}"><span>✅ СДАТЬ</span></div>` : '';
         const bRev = (q.st === 1 && q.rev && q.ipk === myPk) ? `<div class="p-btn p-grn" data-qrev="${esc(q.id)}"><span>✔ ПРИНЯТЬ СДАЧУ</span></div><div class="p-btn p-red" data-qrej="${esc(q.id)}"><span>✖ ОТКЛОНИТЬ</span></div>` : '';
         const bMap = q.lat ? `<div class="p-btn" data-qm="${esc(q.id)}"><span>🎯 КАРТА</span></div>` : '';
@@ -739,7 +772,7 @@ async function onEvent(ev) {
       scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px"><div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:5px">${chips}</div><div style="flex:1;overflow-y:auto">${list}</div></div>`;
       scr.querySelectorAll('[data-wc]').forEach(b => b.onclick = () => { wikiCat = b.dataset.wc; render(); });
     } else {
-      scr.innerHTML = `<div style="padding:6px;overflow-y:auto;height:100%"><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">🔐 ВХОД ПО ПОЗЫВНОМУ И ПАРОЛЮ</div><input class="p-inp" id="pCall" value="${esc(S.call)}" placeholder="Позывной" style="margin-bottom:6px"><input class="p-inp" id="pPass" type="password" value="${esc(S.pass || '')}" placeholder="Пароль (мин. 4 символа)" style="margin-bottom:6px"><input class="p-inp" id="pHint" value="${esc(S.hint || '')}" placeholder="Подсказка (необязательно)" style="margin-bottom:6px"><div class="p-btn p-act" id="pLogin"><span>🔑 ВОЙТИ / ЗАКРЕПИТЬ ПОЗЫВНОЙ</span></div><div class="p-btn" id="pRename" style="margin-top:6px"><span>✏️ СМЕНИТЬ ПОЗЫВНОЙ</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">СТАТУС И ГРУППИРОВКА</div><select class="p-inp" id="pFac" style="margin-bottom:6px">${FACTIONS.map((f, i) => `<option value="${i}" ${S.fac === i ? 'selected' : ''}>${f.t}</option>`).join('')}</select><select class="p-inp" id="pSt" style="margin-bottom:6px">${STATUSES.map((s, i) => `<option value="${i}" ${S.st === i ? 'selected' : ''}>${s}`).join('')}</select><div class="p-btn p-grn" id="pSave"><span>СОХРАНИТЬ СТАТУС</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold">БАЛАНС: ${S.ru} RU • ЯЧЕЙКА: ${S.stash || 0} RU</div><div style="font-size:10px;color:#86948e;word-break:break-all;margin:5px 0">ID: ${getPub()}</div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-act" style="flex:1" id="bToStash"><span>📥 В ЯЧЕЙКУ</span></div><div class="p-btn" style="flex:1" id="bFromStash"><span>📤 СНЯТЬ</span></div></div><div style="display:flex;gap:6px"><div class="p-btn" style="flex:1" id="pExp"><span>🔑 ЭКСПОРТ</span></div><div class="p-btn" style="flex:1" id="pImp"><span>📥 ИМПОРТ</span></div></div></div></div>`;
+      scr.innerHTML = `<div style="padding:6px;overflow-y:auto;height:100%"><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">🔐 ВХОД ПО ПОЗЫВНОМУ И ПАРОЛЮ</div><input class="p-inp" id="pCall" value="${esc(S.call)}" placeholder="Позывной" style="margin-bottom:6px"><input class="p-inp" id="pPass" type="password" value="${esc(S.pass || '')}" placeholder="Пароль (мин. 4 символа)" style="margin-bottom:6px"><input class="p-inp" id="pHint" value="${esc(S.hint || '')}" placeholder="Подсказка (необязательно)" style="margin-bottom:6px"><div class="p-btn p-act" id="pLogin"><span>🔑 ВОЙТИ / ЗАКРЕПИТЬ ПОЗЫВНОЙ</span></div><div class="p-btn" id="pRename" style="margin-top:6px"><span>✏️ СМЕНИТЬ ПОЗЫВНОЙ</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">СТАТУС И ГРУППИРОВКА</div><select class="p-inp" id="pFac" style="margin-bottom:6px">${FACTIONS.map((f, i) => `<option value="${i}" ${S.fac === i ? 'selected' : ''}>${f.t}</option>`).join('')}</select><select class="p-inp" id="pSt" style="margin-bottom:6px">${STATUSES.map((s, i) => `<option value="${i}" ${S.st === i ? 'selected' : ''}>${s}</option>`).join('')}</select><div class="p-btn p-grn" id="pSave"><span>СОХРАНИТЬ СТАТУС</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold">БАЛАНС: ${S.ru} RU • ЯЧЕЙКА: ${S.stash || 0} RU</div><div style="font-size:10px;color:#86948e;word-break:break-all;margin:5px 0">ID: ${getPub()}</div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-act" style="flex:1" id="bToStash"><span>📥 В ЯЧЕЙКУ</span></div><div class="p-btn" style="flex:1" id="bFromStash"><span>📤 СНЯТЬ</span></div></div><div style="display:flex;gap:6px"><div class="p-btn" style="flex:1" id="pExp"><span>🔑 ЭКСПОРТ</span></div><div class="p-btn" style="flex:1" id="pImp"><span>📥 ИМПОРТ</span></div></div></div></div>`;
       const inBase = () => hasGps && S.pins.some(p => p.tp === 'BASE' && p.lat != null && p.lon != null && distM(myLat, myLon, p.lat, p.lon) <= (p.rad || 40));
       document.getElementById('pSave').onclick = async () => { S.fac = +document.getElementById('pFac').value; S.st = +document.getElementById('pSt').value; save(); await sendPkt({ tp: 'PING', m: 'Обновил статус', lat: hasGps ? myLat : undefined, lon: hasGps ? myLon : undefined }); render(); alert('Статус обновлён'); };
       document.getElementById("bToStash").onclick = () => { if (!inBase()) { alert("Ячейка доступна только в радиусе Базы"); return; } const amt = parseInt(prompt(`В ячейку (есть ${S.ru} RU):`, "100") || "0", 10); if (amt > 0 && amt <= S.ru) { S.ru -= amt; S.stash = (S.stash || 0) + amt; save(); render(); } };
@@ -809,5 +842,3 @@ async function onEvent(ev) {
   } catch (_) {}
   render(); renderEmit(); connect();
 })();
-
-
