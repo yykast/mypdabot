@@ -480,6 +480,17 @@
     if (tab === 0) {
       scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px"><span style="color:#cfaf70;font-size:11px">${mapLat.toFixed(5)}, ${mapLon.toFixed(5)}</span><div class="p-btn" id="bMe"><span>◎ Я</span></div></div><div style="flex:1;position:relative;border:1px solid #3c4844;border-radius:5px;overflow:hidden;touch-action:none" id="mBox"><canvas id="mCvs" style="width:100%;height:100%;display:block"></canvas><div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#cfaf70;font-size:22px;pointer-events:none">+</div><div style="position:absolute;right:8px;bottom:8px;display:flex;flex-direction:column;gap:5px"><button id="zIn" style="width:32px;height:32px;background:#181e1c;border:1px solid #cfaf70;color:#cfaf70;font-size:18px">+</button><button id="zOut" style="width:32px;height:32px;background:#181e1c;border:1px solid #cfaf70;color:#cfaf70;font-size:18px">−</button></div><div id="mPop" style="position:absolute;left:8px;right:48px;bottom:8px;background:#181e1c;border:1px solid #cfaf70;padding:7px;border-radius:5px;display:none"></div></div><div style="display:flex;gap:6px;margin-top:6px"><div class="p-btn p-grn" style="flex:1" id="bGps"><span>📍 МАЯК В СЕТЬ</span></div><div class="p-btn p-act" style="flex:1" id="bPin"><span>📌 МЕТКА НА КАРТУ</span></div></div></div>`;
       drawMap();
+    const cvs = document.getElementById('mCvs');
+    let drag = null;
+    cvs.onpointerdown = e => { drag = { x: e.clientX, y: e.clientY, la: mapLat, lo: mapLon }; };
+    cvs.onpointermove = e => {
+      if (!drag) return;
+      const k = 360 / (Math.pow(2, mapZoom) * 256);
+      mapLon = drag.lo - (e.clientX - drag.x) * k;
+      mapLat = Math.max(-85, Math.min(85, drag.la + (e.clientY - drag.y) * k * Math.cos(drag.la * Math.PI / 180)));
+      drawMap();
+    };
+    cvs.onpointerup = cvs.onpointercancel = () => { drag = null; };
     document.getElementById('bMe').onclick = () => { if (!hasGps) { startGps(); return; } mapLat = myLat; mapLon = myLon; mapZoom = 16; render(); };
     document.getElementById('zIn').onclick = () => { mapZoom = Math.min(18, mapZoom + 1); render(); };
     document.getElementById('zOut').onclick = () => { mapZoom = Math.max(4, mapZoom - 1); render(); };
