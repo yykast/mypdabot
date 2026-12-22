@@ -1,23 +1,37 @@
-// ZPDA_RADIO: запись/плеер/настройки звука
+// ZPDA_RADIO: запись WAV 8кГц / плеер / настройки звука
 window.ZPDA_RADIO = (() => {
   const S = () => JSON.parse(localStorage.getItem('zpda_v2') || '{}');
   const saveS = (obj) => localStorage.setItem('zpda_v2', JSON.stringify(obj));
-  let rec = null, chunks = [], t0 = 0, holding = false, pending = null, stream = null;
-  let currentAudio = null;
+
+  let stream = null, recCtx = null, recProc = null, pcmChunks = [], totalSamples = 0;
+  let holding = false, t0 = 0, maxTimer = null, sendCb = null, currentAudio = null;
 
   function getSettings() {
     const s = S();
     if (!s.settings) s.settings = { scheme: 0, respectSilent: true, importantOnly: true, autoPlay: true };
     return s.settings;
   }
+
   function saveSettings(patch) {
     const s = S();
     s.settings = { ...(s.settings || {}), ...patch };
     saveS(s);
   }
+
   function isMuted() {
-    const st = getSettings();
-    return st.scheme === 2;
+    return getSettings().scheme === 2;
+  }
+
+  function isMicReady() {
+    return !!(stream && stream.getAudioTracks().some(t => t.readyState === 'live'));
+  }
+
+  async function requestMic() {
+    if (isMicReady()) return true;
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    });
+    return true;
   }
 
   function beep() {
@@ -30,133 +44,162 @@ window.ZPDA_RADIO = (() => {
       osc.type = 'sine';
       osc.frequency.value = 1000;
       gain.gain.value = 0.08;
-      osc.connect(gain); gain.connect(ctx.destination);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
       osc.start();
-      setTimeout(() => { try { osc.stop(); ctx.close(); } catch (_) {} }, 90);
+      setTimeout(() => { try { osc.stop(); ctx.close(); } catch (_) {} }, 80);
     } catch (_) {}
+  }
+
+  function encodeWav8k(chunks, total, inRate) {
+    const ratio = inRate / 8000;
+    const outLen = Math.floor(total / ratio);
+    const buf = new ArrayBuffer(44 + outLen * 2);
+    const v = new DataView(buf);
+    const wStr = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+
+    wStr(0, 'RIFF');
+    v.setUint32(4, 36 + outLen * 2, true);
+    wStr(8, 'WAVE');
+    wStr(12, 'fmt ');
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true);
+    v.setUint32(28, 16000, true);
+    v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true);
+    wStr(36, 'data');
+    v.setUint32(40, outLen * 2, true);
+
+    const flat = new Float32Array(total);
+    let pos = 0;
+    for (const c of chunks) { flat.set(c, pos); pos += c.length; }
+
+    for (let i = 0; i < outLen; i++) {
+      const s = Math.max(-1, Math.min(1, flat[Math.floor(i * ratio)] || 0));
+      v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+    }
+
+    const u8 = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+    return btoa(bin);
   }
 
   function guessMime(b64) {
     try {
       const clean = b64.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
       const bin = atob(clean.slice(0, 16));
-      const b = [...bin].map(c => c.charCodeAt(0));
-      if (b[0] === 0x1A && b[1] === 0x45) return 'audio/webm';
-      if (b[0] === 0x4F && b[1] === 0x67) return 'audio/ogg';
-      if (b[0] === 0x23 && b[1] === 0x21) return 'audio/3gpp';
+      if (bin.startsWith('RIFF')) return 'audio/wav';
+      if (bin.startsWith('OggS')) return 'audio/ogg';
+      if (bin.startsWith('#!')) return 'audio/3gpp';
+      if (bin.charCodeAt(0) === 0x1A && bin.charCodeAt(1) === 0x45) return 'audio/webm';
       return 'audio/mp4';
-    } catch (_) { return 'audio/mp4'; }
+    } catch (_) {
+      return 'audio/wav';
+    }
+  }
+
+  function b64ToUrl(b64) {
+    const clean = b64.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+    const bytes = Uint8Array.from(atob(clean), c => c.charCodeAt(0));
+    return URL.createObjectURL(new Blob([bytes], { type: guessMime(b64) }));
   }
 
   function playVoice(b64, isAuto = false) {
     if (!b64) return;
     if (isAuto && (isMuted() || !getSettings().autoPlay)) return;
     try { if (currentAudio) { currentAudio.pause(); currentAudio = null; } } catch (_) {}
-    const clean = b64.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
-    const bytes = Uint8Array.from(atob(clean), c => c.charCodeAt(0));
-    const mime = guessMime(b64);
-    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
-    const au = new Audio();
-    au.src = url;
-    au.controls = !isAuto;
-    au.style.width = '100%';
-    au.style.marginTop = '6px';
+    const url = b64ToUrl(b64);
+    const au = new Audio(url);
     currentAudio = au;
-    const playPromise = au.play();
-    if (playPromise && playPromise.catch) playPromise.catch(() => {});
+    const p = au.play();
+    if (p && p.catch) p.catch(() => {});
     au.onended = () => { URL.revokeObjectURL(url); if (currentAudio === au) currentAudio = null; };
   }
 
   function showPlayerIn(container, b64) {
-    const clean = b64.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
-    const bytes = Uint8Array.from(atob(clean), c => c.charCodeAt(0));
-    const mime = guessMime(b64);
-    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
-    const au = document.createElement('audio');
-    au.controls = true;
-    au.src = url;
-    au.style.width = '100%';
-    au.style.marginTop = '6px';
-    container.appendChild(au);
-    au.onended = () => URL.revokeObjectURL(url);
-  }
-
-  async function ensureMic() {
-    if (stream) return stream;
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-    });
-    return stream;
-  }
-
-  function startRec(onDone) {
-    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus'
-      : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4');
-    const mr = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 12000 });
-    chunks = []; t0 = Date.now();
-    mr.ondataavailable = ev => { if (ev.data.size) chunks.push(ev.data); };
-    mr.onstop = () => {
-      try { stream.getTracks().forEach(t => t.stop()); } catch (_) {}
-      stream = null;
-      const sec = Math.max(1, Math.min(6, Math.round((Date.now() - t0) / 1000)));
-      const blob = new Blob(chunks, { type: mime });
-      if (blob.size < 300 || blob.size > 60000) { onDone && onDone(null, sec); return; }
-      const fr = new FileReader();
-      fr.onloadend = () => {
-        const b64 = String(fr.result || '').split(',')[1] || '';
-        onDone && onDone(b64, sec);
-      };
-      fr.readAsDataURL(blob);
-    };
-    mr.start();
-    rec = mr;
-    return mr;
-  }
-
-  function stopRec() {
-    holding = false;
-    if (pending) { clearTimeout(pending); pending = null; }
-    if (rec && rec.state === 'recording') {
-      try { rec.stop(); } catch (_) {}
+    if (!b64) return;
+    let au = container.querySelector('audio');
+    if (!au) {
+      au = document.createElement('audio');
+      au.controls = true;
+      au.style.width = '100%';
+      au.style.marginTop = '6px';
+      container.appendChild(au);
     }
-    rec = null;
+    const url = b64ToUrl(b64);
+    au.src = url;
+    au.onended = () => URL.revokeObjectURL(url);
+    const p = au.play();
+    if (p && p.catch) p.catch(() => {});
   }
 
-  async function handleMicDown(btn, onSend) {
-    if (holding) return;
+  function finishRec(btn) {
+    if (!holding) return;
+    holding = false;
+    if (maxTimer) { clearTimeout(maxTimer); maxTimer = null; }
+    if (btn) {
+      btn.style.background = '#202825';
+      btn.innerHTML = '<span>🎙</span>';
+    }
+    if (!recCtx) return;
+
+    const inRate = recCtx.sampleRate || 48000;
+    const sec = Math.max(1, Math.min(6, Math.round((Date.now() - t0) / 1000)));
+    try { recProc.disconnect(); } catch (_) {}
+    try { recCtx.close(); } catch (_) {}
+    recProc = null;
+    recCtx = null;
+
+    const chunks = pcmChunks;
+    const total = totalSamples;
+    const cb = sendCb;
+    pcmChunks = [];
+    totalSamples = 0;
+    sendCb = null;
+
+    if (total > inRate * 0.3 && cb) {
+      const b64 = encodeWav8k(chunks, total, inRate);
+      if (b64) cb(b64, sec);
+    }
+  }
+
+  function handleMicDown(btn, onSend) {
+    if (holding || !isMicReady()) return;
     holding = true;
-    btn.style.background = '#D49B35';
-    btn.innerHTML = '<span>⏳</span>';
-    pending = setTimeout(async () => {
-      pending = null;
-      try {
-        await ensureMic();
-        beep();
-        const mr = startRec((b64, sec) => {
-          btn.style.background = '#202825';
-          btn.innerHTML = '<span>🎙</span>';
-          if (b64) onSend(b64, sec);
-        });
-        if (!holding) { try { mr.stop(); } catch (_) {} return; }
-        btn.style.background = '#EF5350';
-        btn.innerHTML = '<span>🔴</span>';
-        setTimeout(() => { if (holding) stopRec(); }, 6000);
-      } catch (_) {
-        holding = false;
-        btn.style.background = '#202825';
-        btn.innerHTML = '<span>🎙</span>';
-        alert('Нет доступа к микрофону');
-      }
-    }, 1000);
+    sendCb = onSend;
+    pcmChunks = [];
+    totalSamples = 0;
+    t0 = Date.now();
+
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      recCtx = new AC();
+      const src = recCtx.createMediaStreamSource(stream);
+      recProc = recCtx.createScriptProcessor(4096, 1, 1);
+      recProc.onaudioprocess = e => {
+        if (!holding) return;
+        const ch = e.inputBuffer.getChannelData(0);
+        pcmChunks.push(new Float32Array(ch));
+        totalSamples += ch.length;
+      };
+      src.connect(recProc);
+      recProc.connect(recCtx.destination);
+      beep();
+      btn.style.background = '#EF5350';
+      btn.innerHTML = '<span>🔴</span>';
+      maxTimer = setTimeout(() => finishRec(btn), 5500);
+    } catch (_) {
+      holding = false;
+      btn.style.background = '#202825';
+      btn.innerHTML = '<span>🎙</span>';
+    }
   }
 
   function handleMicUp(btn) {
-    if (!holding) return;
-    holding = false;
-    if (pending) { clearTimeout(pending); pending = null; btn.style.background = '#202825'; btn.innerHTML = '<span>🎙</span>'; return; }
-    stopRec();
-    btn.style.background = '#202825';
-    btn.innerHTML = '<span>🎙</span>';
+    finishRec(btn);
   }
 
   function openSettingsModal() {
@@ -193,5 +236,5 @@ window.ZPDA_RADIO = (() => {
     };
   }
 
-  return { playVoice, showPlayerIn, handleMicDown, handleMicUp, openSettingsModal, getSettings, isMuted };
+  return { isMicReady, requestMic, playVoice, showPlayerIn, handleMicDown, handleMicUp, openSettingsModal, getSettings, isMuted };
 })();
