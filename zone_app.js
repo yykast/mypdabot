@@ -150,17 +150,18 @@
     const tags = [['t', await roomTag(rm)]];
     if (rm !== PUB_ROOM) tags.push(['t', await roomTag(PUB_ROOM)]);
     let ev = { kind: KIND, pubkey: getPub(), created_at: Math.floor(Date.now() / 1000), tags, content };
+    const hexToBytes = h => new Uint8Array(h.match(/.{2}/g).map(b => parseInt(b, 16)));
     if (typeof window.NostrTools.finishEvent === 'function') {
-      ev = window.NostrTools.finishEvent(ev, priv);
-    } else if (typeof window.NostrTools.signEvent === 'function') {
-      ev.id = window.NostrTools.getEventHash(ev);
-      ev.sig = window.NostrTools.signEvent(ev, priv);
+      try { ev = window.NostrTools.finishEvent(ev, priv); }
+      catch (_) { ev = window.NostrTools.finishEvent(ev, hexToBytes(priv)); }
     } else {
       ev.id = window.NostrTools.getEventHash(ev);
       ev.sig = window.NostrTools.getSignature(ev, priv);
     }
-    if (!ev.sig) return null;
-    markSeen(ev.id);
+    if (typeof window.NostrTools.verifySignature === 'function' && !window.NostrTools.verifySignature(ev)) {
+      alert('⚠ Ошибка крипто-подписи Nostr');
+      return null;
+    }
     const frame = JSON.stringify(['EVENT', ev]);
     const push = () => Object.values(sockets).forEach(ws => { if (ws.readyState === 1) ws.send(frame); });
     push(); setTimeout(push, 2000);
