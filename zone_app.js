@@ -22,15 +22,15 @@
   `;
   document.head.appendChild(stEl);
   const MASTER = '3c18bbc80515369afad54c4fa5f82d15d5635e98a7445b902851e42c9b729e5f';
-  const RELAYS = [
+    const RELAYS = [
     'wss://adre.su',
-    'wss://relay.reya.su',
-    'wss://alcrypt.ru:20911',
+    'wss://nostr.oxtr.dev',
     'wss://nos.lol',
     'wss://relay.primal.net',
     'wss://relay.damus.io',
     'wss://relay.ditto.pub'
   ];
+
   const KIND = 4195, PUB_ROOM = 'ZONE-PUBLIC';
   const HACK_RANGE_M = 30;
   const HACK_COOLDOWN_MS = 45 * 60 * 1000;
