@@ -60,7 +60,10 @@
 
   const playOut = () => playBurst([[1250, 40]], 18, 0.15, 0.55);
   const playAck = () => playBurst([[1660, 45], [0, 20], [2217, 75]], 14, 0.2, 0.65);
-  const playInPub = () => playBurst([[1480, 50], [0, 25], [1975.5, 95]], 12, 0.22, 0.85);
+  const playInPub = () => {
+    if (cfg.importantOnly) return;
+    playBurst([[1480, 50], [0, 25], [1975.5, 95]], 12, 0.22, 0.85);
+  };
   const playInDm = () => {
     const notes = [[1760, 58], [1318.5, 58], [1568, 58], [1174.7, 65], [1975.5, 170]];
     playBurst(notes, 9.5, 0.25, 1.0);
