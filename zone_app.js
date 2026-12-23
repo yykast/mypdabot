@@ -284,7 +284,7 @@
     const zTag = Array.isArray(ev.tags) ? ev.tags.find(t => t[0] === 'zpda' && t[1]) : null;
     let raw = zTag ? zTag[1] : null;
     if (!raw) {
-      try { raw = await decRoom(ev.content || ''); } catch (_) { return; }
+      try { raw = await decDm(ev.content || '', pk); } catch (_) { return; }
     }
     if (!raw) return;
 
@@ -316,11 +316,11 @@
 
     if (tp === 'MSG' || tp === 'GPS' || tp === 'VOICE') {
       if ((!isDmPkt || toMe || fromMe) && !S.msgs.some(x => x.id === p.id)) {
-        if (toMe && !fromMe) {
-          if (S.peers[pk]) S.peers[pk].unr = (S.peers[pk].unr || 0) + 1;
-          sendPkt({ tp: 'ACK', to: pk.toUpperCase(), ex: p.id });
+        if (!fromMe && (toMe || !isDmPkt)) {
+          if (toMe && S.peers[pk]) S.peers[pk].unr = (S.peers[pk].unr || 0) + 1;
+          sendPkt({ tp: 'ACK', to: pk.toUpperCase(), rm: (p.rm || PUB_ROOM).toUpperCase(), ex: p.id });
         }
-        const dmTarget = isDmPkt ? (fromMe ? toRaw.toLowerCase() : myPk) : 'ALL';
+        const dmTarget = isDmPkt ? (fromMe ? toRaw.toLowerCase() : pk) : 'ALL';
         S.msgs.push({
           id: p.id, ts, time, c: p.c || 'НЕИЗВЕСТНЫЙ', pk, f: p.f || 0, to: dmTarget, adm,
           rm: (p.rm || PUB_ROOM).toUpperCase(),
@@ -336,7 +336,10 @@
       }
     } else if (tp === 'ACK' && toMe && p.ex) {
       const mObj = S.msgs.find(m => m.id === p.ex);
-      if (mObj && !mObj.m.endsWith(' ✓✓')) { mObj.m += ' ✓✓'; window.ZPDA_RADIO?.playAck?.(); }
+      if (mObj && !mObj.m.endsWith(' ✓✓')) {
+        mObj.m = mObj.m.replace(/ ✓$/, '') + ' ✓✓';
+        window.ZPDA_RADIO?.playAck?.();
+      }
     } else if (tp === 'MSG_DEL' && adm && p.ex) {
       S.msgs = S.msgs.filter(x => x.id !== p.ex);
     } else if (tp === 'BAN_ADD' && adm) {
@@ -450,7 +453,7 @@
         danger: parts[1] || 'ИНФО',
         body: (parts[2] ? parts[2] + '\n\n' : '') + (p.m || '')
       });
-    } else if (tp === 'SYNC_REQ' && !fromMe && Date.now() - ts < 30000) {
+    } else if (tp === 'SYNC_REQ' && !fromMe && Date.now() - ts < 120000) {
       const target = pk.toUpperCase();
       S.pins.slice(0, 25).forEach(pin => {
         if (!pin.exp || pin.exp > Date.now()) {
@@ -495,6 +498,7 @@
         ws.onopen = () => {
           if (gen === connGen) {
             ws.send(sub);
+            flushOutbox();
             renderHdr();
             if (Object.values(sockets).filter(w => w.readyState === 1).length === 1) {
               sendPing();
@@ -508,14 +512,25 @@
           try {
             const a = JSON.parse(e.data);
             if (a[0] === 'EVENT' && a[2]) onEvent(a[2]);
-            else if (a[0] === 'OK' && a[2] === false) console.warn('[RELAY OK:false]', url, a[1], a[3] || '');
-            else if (a[0] === 'NOTICE') console.warn('[RELAY NOTICE]', url, a[1] || '');
+            else if (a[0] === 'OK' && a[2] === true) {
+              const oi = outbox.findIndex(x => x.evId === a[1]);
+              if (oi >= 0) outbox.splice(oi, 1);
+              if (evToMsg[a[1]]) {
+                const mObj = S.msgs.find(m => m.id === evToMsg[a[1]]);
+                if (mObj && !mObj.m.endsWith(' ✓') && !mObj.m.endsWith(' ✓✓')) {
+                  mObj.m += ' ✓';
+                  save();
+                  if (tab === 1) renderChatOnly();
+                }
+              }
+            }
           } catch (_) {}
         };
       };
       open();
     });
   }
+
   function renderEmit() {
     const el = document.getElementById('emitBar');
     if (!el) return;
@@ -1003,9 +1018,154 @@
         save(); render();
       });
       scr.querySelectorAll('[data-qrev]').forEach(b => b.onclick = async () => { const q = S.quests.find(x => x.id === b.dataset.qrev); if (q) { q.st = 2; q.rev = ''; q.revCall = ''; await sendPkt({ tp: 'QUEST_APPROVED', to: (q.ipk || '').toUpperCase(), tt: q.tt, ex: q.id }); save(); render(); } });
+} else if (tab === 1) {
+      const keepFocus = document.activeElement?.id === 'cInp', keepVal = keepFocus ? document.getElementById('cInp').value : '';
+      const curRm = S.rooms.find(x => x.code === room), rmTitle = room === PUB_ROOM ? PUB_ROOM : (curRm?.alias || room);
+      const isDm = dmPeer !== 'ALL';
+      const dmPeers = [...new Set(S.msgs.filter(m => m.to !== 'ALL').map(m => m.pk === myPk ? m.to : m.pk))];
+      if (isDm && !dmPeers.includes(dmPeer)) dmPeers.unshift(dmPeer);
+      const dmChips = dmPeers.map(pk => {
+        const title = (pk === dmPeer && dmTitle) ? dmTitle : (S.peers[pk]?.c || pk.slice(0, 6).toUpperCase());
+        const act = isDm && dmPeer === pk;
+        return `<div class="chip ${act ? 'act' : ''}" style="${act ? 'background:#7fb069;border-color:#7fb069;color:#101413' : 'border-color:#7fb069;color:#7fb069'}" data-dmchip="${esc(pk)}">💬 ${esc(title)}</div>`;
+      }).join('');
+      const subBar = `<div style="display:flex;gap:5px;margin-bottom:5px">${['💬 ЧАТЫ', '📰 СВОДКА', '👥 КОНТАКТЫ'].map((t, i) => `<div class="p-btn ${netSub === i ? 'p-act' : ''}" style="flex:1" data-ns="${i}"><span>${t}</span></div>`).join('')}</div>`;
+      const chBar = netSub === 0 ? `<div style="display:flex;gap:5px;overflow-x:auto;margin-bottom:5px"><div class="chip ${!isDm && room === PUB_ROOM ? 'act' : ''}" data-rm="${PUB_ROOM}">📡 ${PUB_ROOM}</div>${S.rooms.map(r => `<div class="chip ${!isDm && room === r.code ? 'act' : ''}" data-rm="${esc(r.code)}">🔒 ${esc(r.alias || r.code)}</div>`).join('')}<div class="chip" id="addRm">+ КАНАЛ</div>${dmChips}</div>` : '';
+      const dmBar = (netSub === 0 && isDm) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#1d2a24;border:1px solid #7fb069;padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:#7fb069;font-size:11px;font-weight:bold">🔒 ЛС: ${esc(dmTitle)}</span><div style="display:flex;gap:4px"><div class="p-btn p-act" id="bTx"><span>💸 RU</span></div><div class="p-btn p-red" id="bHk"><span>⚡ ВЗЛОМ</span></div><div class="p-btn" id="bClrDm"><span>🧹</span></div></div></div>` : '';
+      const chCfgBar = (netSub === 0 && !isDm && room !== PUB_ROOM) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#222018;border:1px solid #cfaf70;padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:#cfaf70;font-size:11px">🔒 ${esc(rmTitle)} [${esc(room)}]</span><div style="display:flex;gap:4px"><div class="p-btn p-grn" id="bInv"><span>➕ ПОЗВАТЬ</span></div><div class="p-btn" id="bChCfg"><span>⚙</span></div></div></div>` : '';
+      const micOk = window.ZPDA_RADIO?.isMicReady();
+      const micBtn = isDm ? '' : (micOk ? `<div class="p-btn" id="bMic" style="flex-shrink:0;border-color:#7fb069;color:#7fb069"><span>🎙</span></div>` : `<div class="p-btn p-act" id="bMicOn" style="flex-shrink:0"><span>🎤 ВКЛ</span></div>`);
+      const inBar = netSub === 0 ? `<div style="display:flex;gap:5px;padding-top:6px"><div class="p-btn p-grn" id="bChatGps" style="flex-shrink:0"><span>📍</span></div><input id="cInp" class="p-inp" style="flex:1;min-width:0" placeholder="Передача в ${esc(isDm ? dmTitle : rmTitle)}...">${micBtn}<div class="p-btn p-act" id="bSnd" style="flex-shrink:0"><span>➤</span></div></div>` : '';
+      let body = '';
+      if (netSub === 0) body = `<div id="cBox" style="flex:1;overflow-y:auto"></div>`;
+      else if (netSub === 1) body = `<div style="margin-bottom:6px"><div class="p-btn p-act" id="bNewNews"><span>📰 ОПУБЛИКОВАТЬ НОВОСТЬ</span></div></div><div style="flex:1;overflow-y:auto">${S.news.length ? S.news.map(n => `<div class="p-card"><div style="color:#cfaf70;font-weight:bold">[${esc(n.time)}] ${esc(n.a)}: ${esc(n.tt)}</div><div style="margin-top:3px">${esc(n.b)}</div></div>`).join('') : 'Сводок пока нет.'}</div>`;
+      else {
+        const list = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== myPk);
+        body = `<div style="flex:1;overflow-y:auto">${list.length ? list.map(p => {
+          const fc = FACTIONS[p.f] || FACTIONS[0], d = (hasGps && p.lat) ? ` • ${Math.round(distM(myLat, myLon, p.lat, p.lon))} м` : '';
+          return `<div class="p-card"><div style="color:${fc.c};font-weight:bold">${esc(p.c)} [${fc.t}]${p.unr ? ` (+${p.unr})` : ''}</div><div style="font-size:10px;color:#86948e">${STATUSES[p.st] || ''}${d}</div><div style="display:flex;gap:5px;margin-top:6px"><div class="p-btn p-grn" style="flex:1" data-dm="${esc(p.pk)}"><span>💬 ЛС</span></div><div class="p-btn p-act" style="flex:1" data-ptx="${esc(p.pk)}"><span>💸 RU</span></div><div class="p-btn p-red" style="flex:1" data-phk="${esc(p.pk)}"><span>⚡ ВЗЛОМ</span></div></div></div>`;
+        }).join('') : 'В эфире пока никого нет.'}</div>`;
+      }
+      scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px">${subBar}${chBar}${dmBar}${chCfgBar}${body}${inBar}</div>`;
+      scr.querySelectorAll('[data-ns]').forEach(b => b.onclick = () => { netSub = +b.dataset.ns; render(); });
+      scr.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { room = b.dataset.rm; dmPeer = 'ALL'; render(); });
+      scr.querySelectorAll('[data-dmchip]').forEach(b => b.onclick = () => { const pk = b.dataset.dmchip; if (S.peers[pk]) S.peers[pk].unr = 0; dmPeer = pk; dmTitle = S.peers[pk]?.c || pk.slice(0, 6).toUpperCase(); save(); render(); });
+      scr.querySelectorAll('[data-dm]').forEach(b => b.onclick = () => { const p = S.peers[b.dataset.dm]; if (!p) return; p.unr = 0; dmPeer = p.pk; dmTitle = p.c; netSub = 0; save(); render(); });
+      scr.querySelectorAll('[data-phk]').forEach(b => b.onclick = () => { const p = S.peers[b.dataset.phk]; if (p) startHack(p); });
+      scr.querySelectorAll('[data-ptx]').forEach(b => b.onclick = () => { const p = S.peers[b.dataset.ptx]; if (!p) return; dmPeer = p.pk; dmTitle = p.c; netSub = 0; render(); document.getElementById('bTx')?.click(); });
+      const bnn = document.getElementById('bNewNews');
+      if (bnn) bnn.onclick = async () => {
+        const tt = (prompt('Заголовок новости:') || '').trim(); if (!tt) return;
+        const m = (prompt('Текст сводки:') || '').trim(); if (!m) return;
+        const pkt = await sendPkt({ tp: 'NEWS', tt, m });
+        if (pkt) { S.news.unshift({ id: pkt.id, time: new Date().toTimeString().slice(0, 5), a: S.call, tt, b: m }); save(); render(); }
+      };
+      if (netSub === 0) renderChatOnly();
+
+      const arm = document.getElementById('addRm');
+      if (arm) arm.onclick = () => {
+        const c = (prompt('Код закрытого канала:') || '').trim().toUpperCase().slice(0, 24);
+        if (c && c !== PUB_ROOM && !S.rooms.some(x => x.code === c)) { S.rooms.push({ code: c, alias: c }); room = c; dmPeer = 'ALL'; save(); connect(); render(); }
+      };
+      const binv = document.getElementById('bInv');
+      if (binv) binv.onclick = async () => {
+        const list = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== myPk);
+        if (!list.length) { alert('Список контактов пуст'); return; }
+        const pick = prompt('Кого позвать? Введите номер:\n' + list.map((p, i) => `${i + 1}. ${p.c}`).join('\n'));
+        const target = list[parseInt(pick || '0', 10) - 1]; if (!target) return;
+        await sendPkt({ tp: 'ROOM_INV', to: target.pk.toUpperCase(), rm: PUB_ROOM, tt: rmTitle, m: `Приглашение в закрытый канал ${room}`, ex: room });
+        alert(`📡 Приглашение отправлено для ${target.c}`);
+      };
+      const bcfg = document.getElementById('bChCfg');
+      if (bcfg) bcfg.onclick = () => {
+        const act = prompt(`Канал ${rmTitle} [${room}]:\n1 — Переименовать ярлык\n2 — Очистить историю канала\n3 — Покинуть и удалить канал`);
+        if (act === '1' && curRm) { const nw = (prompt('Новое название канала:', rmTitle) || '').trim().slice(0, 22); if (nw) { curRm.alias = nw; save(); render(); } }
+        else if (act === '2') { S.msgs = S.msgs.filter(m => !(m.to === 'ALL' && m.rm === room)); save(); render(); }
+        else if (act === '3') { S.rooms = S.rooms.filter(x => x.code !== room); room = PUB_ROOM; save(); connect(); render(); }
+      };
+      const btx = document.getElementById('bTx');
+      if (btx) btx.onclick = async () => {
+        const amt = parseInt(prompt(`Перевод для ${dmTitle} (есть ${S.ru} RU):`, '100') || '0', 10);
+        if (!amt || amt <= 0 || amt > S.ru) return;
+        const pkt = await sendPkt({ tp: 'TX', to: dmPeer.toUpperCase(), tt: dmTitle, m: 'Перевод RU', amt }); if (!pkt) return;
+        S.ru -= amt; S.escrow.push({ id: pkt.id, to: dmTitle, amt, ts: Date.now() });
+        S.msgs.push({ id: pkt.id, time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: dmPeer, rm: PUB_ROOM, m: `💸 Перевод ${amt} RU — ⏳ ожидание...`, out: true });
+        save(); render();
+      };
+      const bhk = document.getElementById('bHk');
+      if (bhk) bhk.onclick = () => { const p = S.peers[dmPeer]; if (p) startHack(p); };
+      const bclr = document.getElementById('bClrDm');
+      if (bclr) bclr.onclick = () => {
+        if (!confirm(`Удалить переписку с ${dmTitle} и закрыть вкладку ЛС?`)) return;
+        S.msgs = S.msgs.filter(m => !(m.to !== 'ALL' && (m.pk === dmPeer || m.to === dmPeer)));
+        if (S.peers[dmPeer]) S.peers[dmPeer].unr = 0; dmPeer = 'ALL'; room = PUB_ROOM; save(); render();
+      };
+      const sendFn = async () => {
+        const inp = document.getElementById('cInp'), txt = inp ? inp.value.trim() : '';
+        if (!txt) return;
+        const pkt = await sendPkt({ tp: 'MSG', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, m: txt });
+        if (!pkt) return;
+        S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: isDm ? dmPeer : 'ALL', rm: pkt.rm, m: pkt.m, out: true });
+        save(); render();
+      };
+      const bs = document.getElementById('bSnd'); if (bs) bs.onclick = sendFn;
+            const bCg = document.getElementById('bChatGps');
+      if (bCg) bCg.onclick = async () => {
+        if (!hasGps) { startGps(); alert('⏳ Получение координат GPS...'); return; }
+        const p = await sendPkt({ tp: 'GPS', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, m: '📍 Мои координаты', lat: myLat, lon: myLon });
+        if (p) { S.msgs.push({ id: p.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: isDm ? dmPeer : 'ALL', adm: myAdm, rm: p.rm, m: p.m, out: true, lat: myLat, lon: myLon }); save(); render(); }
+      };
+      const bMicOn = document.getElementById('bMicOn');
+      if (bMicOn) bMicOn.onclick = async () => { try { await window.ZPDA_RADIO?.requestMic(); render(); } catch (_) { alert('Нет доступа к микрофону'); } };
+      const bmic = document.getElementById('bMic');
+      if (bmic) {
+        bmic.style.touchAction = 'none';
+        bmic.onpointerdown = e => {
+          e.preventDefault(); try { bmic.setPointerCapture(e.pointerId); } catch (_) {}
+          if (window.ZPDA_RADIO) ZPDA_RADIO.handleMicDown(bmic, async (b64, sec) => {
+            const pkt = await sendPkt({ tp: 'VOICE', to: 'ALL', rm: room, ex: b64, amt: sec });
+            if (!pkt) return;
+            S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: 'ALL', adm: myAdm, rm: room, m: `🎙 Радиопередача (${sec} сек)`, vb: b64, vs: sec, out: true });
+            save(); render();
+          });
+        };
+        bmic.onpointerup = bmic.onpointercancel = () => { if (window.ZPDA_RADIO) ZPDA_RADIO.handleMicUp(bmic); };
+      }
+      if (keepFocus) { const inp2 = document.getElementById('cInp'); if (inp2) { inp2.value = keepVal; inp2.focus(); } }
+    } else if (tab === 2) {
+      const stN = ['ДОСТУПНО', 'В РАБОТЕ', 'ВЫПОЛНЕНО', 'ПРОВАЛЕНО'];
+      const html = S.quests.length ? S.quests.map(q => {
+        const bTake = q.st === 0 ? `<div class="p-btn p-act" data-qt="${esc(q.id)}"><span>ПРИНЯТЬ</span></div>` : '';
+        const bDone = q.st === 1 ? `<div class="p-btn p-grn" data-qd="${esc(q.id)}"><span>✅ СДАТЬ</span></div>` : '';
+        const bRev = (q.st === 1 && q.rev && q.ipk === myPk) ? `<div class="p-btn p-grn" data-qrev="${esc(q.id)}"><span>✔ ПРИНЯТЬ СДАЧУ</span></div><div class="p-btn p-red" data-qrej="${esc(q.id)}"><span>✖ ОТКЛОНИТЬ</span></div>` : '';
+        const bMap = q.lat ? `<div class="p-btn" data-qm="${esc(q.id)}"><span>🎯 КАРТА</span></div>` : '';
+        const bDel = myAdm ? `<div class="p-btn p-red" data-qdel="${esc(q.id)}"><span>🗑</span></div>` : '';
+        return `<div class="p-card"><div style="color:#cfaf70;font-weight:bold">${esc(q.tt)} [${stN[q.st] || 'ДОСТУПНО'}]${q.multi ? ' [ДЛЯ ВСЕХ]' : ''}</div><div style="color:#7fb069;font-size:10px">От: ${esc(q.c)} • ${q.ru} RU (+${q.xp || 100} XP)${q.revCall ? ` • Сдаёт: ${esc(q.revCall)}` : ''}</div><div style="margin:4px 0">${esc(q.d || '')}</div><div style="display:flex;gap:5px;flex-wrap:wrap">${bTake}${bDone}${bRev}${bMap}${bDel}</div></div>`;
+      }).join('') : 'Контрактов пока нет.';
+      scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px"><div style="margin-bottom:6px"><div class="p-btn p-act" id="bNewQ"><span>🎯 СОЗДАТЬ ЗАДАНИЕ</span></div></div><div style="flex:1;overflow-y:auto">${html}</div></div>`;
+      document.getElementById('bNewQ').onclick = async () => {
+        const tt = (prompt('Название задания:') || '').trim(); if (!tt) return;
+        const d = (prompt('Описание задачи:') || '').trim();
+        const ru = Math.max(0, parseInt(prompt('Награда (RU):', '100') || '100', 10) || 0);
+        const code = (prompt('Секретный код сдачи (пусто = по GPS/проверке):') || '').trim().toUpperCase();
+        const qid = crypto.randomUUID().slice(0, 10);
+        const pkt = await sendPkt({ tp: 'QUEST', tt, m: d, lat: mapLat, lon: mapLon, amt: ru, xp: 100, ex: `${qid}|${code}|0|0` });
+        if (pkt) { S.quests.unshift({ id: qid, tt, d, c: S.call, ipk: myPk, lat: mapLat, lon: mapLon, code, ru, xp: 100, multi: false, exp: 0, st: 0 }); save(); render(); }
+      };
+      scr.querySelectorAll('[data-qt]').forEach(b => b.onclick = async () => { const q = S.quests.find(x => x.id === b.dataset.qt); if (q) { q.st = 1; await sendPkt({ tp: 'QUEST_TAKE', to: q.ipk.toUpperCase(), tt: q.tt, ex: q.id }); save(); render(); } });
+      scr.querySelectorAll('[data-qd]').forEach(b => b.onclick = async () => {
+        const q = S.quests.find(x => x.id === b.dataset.qd); if (!q) return;
+        if (q.code) {
+          if ((prompt('Секретный код:') || '').trim().toUpperCase() !== q.code.toUpperCase()) { alert('Неверный код'); return; }
+          q.st = 2; S.ru += q.ru; await sendPkt({ tp: 'QUEST_DONE', to: q.ipk.toUpperCase(), tt: q.tt, ex: q.id, amt: q.ru });
+        } else { await sendPkt({ tp: 'QUEST_REVIEW', to: q.ipk.toUpperCase(), tt: q.tt, ex: q.id, amt: q.ru, xp: q.xp }); alert('Отправлено на приёмку заказчику'); }
+        save(); render();
+      });
+      scr.querySelectorAll('[data-qrev]').forEach(b => b.onclick = async () => { const q = S.quests.find(x => x.id === b.dataset.qrev); if (q) { q.st = 2; q.rev = ''; q.revCall = ''; await sendPkt({ tp: 'QUEST_APPROVED', to: (q.ipk || '').toUpperCase(), tt: q.tt, ex: q.id }); save(); render(); } });
       scr.querySelectorAll('[data-qrej]').forEach(b => b.onclick = async () => { const q = S.quests.find(x => x.id === b.dataset.qrej); if (q) { q.rev = ''; q.revCall = ''; await sendPkt({ tp: 'QUEST_REJECTED', to: (q.ipk || '').toUpperCase(), tt: q.tt, ex: q.id }); save(); render(); } });
       scr.querySelectorAll('[data-qm]').forEach(b => b.onclick = () => { const q = S.quests.find(x => x.id === b.dataset.qm); if (q) { mapLat = q.lat; mapLon = q.lon; mapZoom = 16; tab = 0; render(); } });
       scr.querySelectorAll('[data-qdel]').forEach(b => b.onclick = async () => { if (myAdm && confirm('Удалить задание?')) { const qid = b.dataset.qdel; S.quests = S.quests.filter(x => x.id !== qid); await sendPkt({ tp: 'QUEST_DEL', ex: qid }); save(); render(); } });
+
     } else if (tab === 3) {
       const cats = ['ВСЕ', ...new Set(S.wiki.map(w => (w.cat || 'ИНФО').trim().toUpperCase()))];
       const chips = cats.map(c => `<div class="chip ${wikiCat === c ? 'act' : ''}" data-wc="${esc(c)}">${esc(c)}</div>`).join('');
