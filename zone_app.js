@@ -108,54 +108,6 @@
     const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
     return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
   };
-  const roomTag = async rm => 'zpda_' + (await sha('STALKER_PDA_ROOM:' + rm)).slice(0, 16);
-  const aesKey = async rm => {
-    if (rm === PUB_ROOM) return null;
-    const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('STALKER_PDA_AES:' + rm));
-    return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
-  };
-  const encRoom = async (plain, rm) => {
-    const k = await aesKey(rm);
-    if (!k) return plain;
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const enc = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(plain)));
-    const out = new Uint8Array(12 + enc.length);
-    out.set(iv); out.set(enc, 12);
-    let bin = '';
-    for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
-    return 'ENC:' + btoa(bin);
-  };
-  const decRoom = async str => {
-    if (!str.startsWith('ENC:')) return str;
-    const bin = atob(str.slice(4));
-    const all = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) all[i] = bin.charCodeAt(i);
-    if (all.length < 16) return null;
-    const iv = all.slice(0, 12), data = all.slice(12);
-    for (const r of S.rooms) {
-      try {
-        const k = await aesKey(r.code);
-        return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, k, data));
-      } catch (_) {}
-    }
-    return null;
-  };
-  const distM = (a, b, c, d) => {
-    const R = 6371000, r = x => x * Math.PI / 180;
-    const x1 = r(a), y1 = r(b), x2 = r(c), y2 = r(d);
-    const h = Math.sin((x2 - x1) / 2) ** 2 + Math.cos(x1) * Math.cos(x2) * Math.sin((y2 - y1) / 2) ** 2;
-    return 2 * R * Math.asin(Math.sqrt(h));
-  };
-
-  function purgeUser(targetPk) {
-    const c = (targetPk || '').toLowerCase();
-    if (!c) return;
-    S.msgs = S.msgs.filter(m => (m.pk || '').toLowerCase() !== c);
-    S.pins = S.pins.filter(p => (p.apk || '').toLowerCase() !== c);
-    S.quests = S.quests.filter(q => (q.ipk || '').toLowerCase() !== c);
-    delete S.peers[c];
-  }
-
       const outbox = [], evToMsg = {};
   const flushOutbox = () => {
     const openWs = Object.values(sockets).filter(ws => ws.readyState === 1);
