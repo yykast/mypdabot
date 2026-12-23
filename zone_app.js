@@ -1166,7 +1166,7 @@
       scr.querySelectorAll('[data-qm]').forEach(b => b.onclick = () => { const q = S.quests.find(x => x.id === b.dataset.qm); if (q) { mapLat = q.lat; mapLon = q.lon; mapZoom = 16; tab = 0; render(); } });
       scr.querySelectorAll('[data-qdel]').forEach(b => b.onclick = async () => { if (myAdm && confirm('Удалить задание?')) { const qid = b.dataset.qdel; S.quests = S.quests.filter(x => x.id !== qid); await sendPkt({ tp: 'QUEST_DEL', ex: qid }); save(); render(); } });
 
-    } else if (tab === 3) {
+        } else if (tab === 3) {
       const cats = ['ВСЕ', ...new Set(S.wiki.map(w => (w.cat || 'ИНФО').trim().toUpperCase()))];
       const chips = cats.map(c => `<div class="chip ${wikiCat === c ? 'act' : ''}" data-wc="${esc(c)}">${esc(c)}</div>`).join('');
       const items = S.wiki.filter(w => wikiCat === 'ВСЕ' || (w.cat || 'ИНФО').trim().toUpperCase() === wikiCat);
@@ -1174,7 +1174,7 @@
       scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px"><div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:5px">${chips}</div><div style="flex:1;overflow-y:auto">${list}</div></div>`;
       scr.querySelectorAll('[data-wc]').forEach(b => b.onclick = () => { wikiCat = b.dataset.wc; render(); });
     } else {
-      const admCard = myAdm ? `<div class="p-card" style="border-color:#cfaf70"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">👑 ПАНЕЛЬ УПРАВЛЕНИЯ [ШТАБ]</div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-act" style="flex:1" id="bAdmNews"><span>📰 НОВОСТЬ</span></div><div class="p-btn p-red" style="flex:1" id="bAdmEmit"><span>☢ ВЫБРОС</span></div></div><div class="p-btn" id="bAdmStop"><span>⏹ СТОП ВЫБРОС</span></div></div>` : '';
+      const admCard = myAdm ? `<div class="p-card" style="border-color:#cfaf70"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">👑 ПАНЕЛЬ УПРАВЛЕНИЯ [ШТАБ]</div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-act" style="flex:1" id="bAdmNews"><span>📰 НОВОСТЬ</span></div><div class="p-btn p-red" style="flex:1" id="bAdmEmit"><span>☢ ВЫБРОС</span></div></div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-grn" style="flex:1" id="bAdmRu"><span>💸 ВЫДАТЬ RU</span></div><div class="p-btn p-red" style="flex:1" id="bAdmBan"><span>🚫 БАН/РАЗБАН</span></div></div><div class="p-btn" id="bAdmStop"><span>⏹ СТОП ВЫБРОС</span></div></div>` : '';
       scr.innerHTML = `<div style="padding:6px;overflow-y:auto;height:100%">${admCard}<div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">🔐 ВХОД ПО ПОЗЫВНОМУ И ПАРОЛЮ</div><input class="p-inp" id="pCall" value="${esc(S.call)}" placeholder="Позывной" style="margin-bottom:6px"><input class="p-inp" id="pPass" type="password" value="${esc(S.pass || '')}" placeholder="Пароль (мин. 4 символа)" style="margin-bottom:6px"><input class="p-inp" id="pHint" value="${esc(S.hint || '')}" placeholder="Подсказка (необязательно)" style="margin-bottom:6px"><div class="p-btn p-act" id="pLogin"><span>🔑 ВОЙТИ / ЗАКРЕПИТЬ ПОЗЫВНОЙ</span></div><div class="p-btn" id="pRename" style="margin-top:6px"><span>✏️ СМЕНИТЬ ПОЗЫВНОЙ</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">СТАТУС И ГРУППИРОВКА</div><select class="p-inp" id="pFac" style="margin-bottom:6px">${FACTIONS.map((f, i) => `<option value="${i}" ${S.fac === i ? 'selected' : ''}>${f.t}</option>`).join('')}</select><select class="p-inp" id="pSt" style="margin-bottom:6px">${STATUSES.map((s, i) => `<option value="${i}" ${S.st === i ? 'selected' : ''}>${s}</option>`).join('')}</select><div class="p-btn p-grn" id="pSave"><span>СОХРАНИТЬ СТАТУС</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold">БАЛАНС: ${S.ru} RU • ЯЧЕЙКА: ${S.stash || 0} RU</div><div style="font-size:10px;color:#86948e;word-break:break-all;margin:5px 0">ID: ${getPub()}</div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-act" style="flex:1" id="bToStash"><span>📥 В ЯЧЕЙКУ</span></div><div class="p-btn" style="flex:1" id="bFromStash"><span>📤 СНЯТЬ</span></div></div><div style="display:flex;gap:6px"><div class="p-btn" style="flex:1" id="pExp"><span>🔑 ЭКСПОРТ</span></div><div class="p-btn" style="flex:1" id="pImp"><span>📥 ИМПОРТ</span></div></div></div></div>`;
       if (myAdm) {
         document.getElementById('bAdmNews').onclick = async () => {
@@ -1189,6 +1189,26 @@
           const sec = Math.max(15, parseInt(prompt('Длительность в секундах:', '90') || '90', 10) || 90);
           const pkt = await sendPkt({ tp: 'EMISSION', ex: String(ph), amt: sec, m: ph === 1 ? 'Внимание: приближается Выброс' : 'ВЫБРОС! В укрытие!' });
           if (pkt) { S.emit = { phase: ph, left: sec, ts: Date.now() }; window.ZPDA_RADIO?.playEmission?.(); renderEmit(); }
+        };
+        document.getElementById('bAdmRu').onclick = async () => {
+          const list = Object.values(S.peers).filter(p => p.c !== 'BRIDGE');
+          const pick = prompt('Кому выдать RU (номер или себе — 0):\n0. Себе (' + S.call + ')\n' + list.map((p, i) => `${i + 1}. ${p.c}`).join('\n'));
+          if (pick === null) return;
+          const idx = parseInt(pick, 10);
+          const amt = parseInt(prompt('Сколько RU начислить:', '500') || '0', 10);
+          if (!amt || amt <= 0) return;
+          if (idx === 0) { S.ru += amt; save(); render(); alert(`✅ Начислено +${amt} RU`); return; }
+          const target = list[idx - 1]; if (!target) return;
+          await sendPkt({ tp: 'TX', to: target.pk.toUpperCase(), tt: target.c, m: 'Начисление от Штаба', amt });
+          alert(`💸 Начислено ${amt} RU для ${target.c}`);
+        };
+        document.getElementById('bAdmBan').onclick = async () => {
+          const list = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== myPk);
+          const pick = prompt('БАН / РАЗБАН (номер игрока):\n' + list.map((p, i) => `${i + 1}. ${p.c} ${S.bans.includes(p.pk) ? '[В БАНЕ]' : ''}`).join('\n'));
+          const target = list[parseInt(pick || '0', 10) - 1]; if (!target) return;
+          const banned = S.bans.includes(target.pk);
+          await sendPkt({ tp: banned ? 'BAN_DEL' : 'BAN_ADD', to: target.pk.toUpperCase(), m: banned ? 'Разблокирован' : 'Нарушение правил Зоны' });
+          alert(banned ? `✅ ${target.c} разблокирован` : `🚫 ${target.c} заблокирован`);
         };
         document.getElementById('bAdmStop').onclick = async () => {
           await sendPkt({ tp: 'EMISSION', ex: '3', amt: 0, m: 'Выброс завершён' });
@@ -1271,5 +1291,6 @@
       save();
     }
   } catch (_) {}
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) connect(); });
   render(); renderEmit(); connect();
 })();
