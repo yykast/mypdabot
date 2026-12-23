@@ -22,7 +22,7 @@
   `;
   document.head.appendChild(stEl);
 
-  const MASTER = '3c18bbc80515369afad54c4fa5f82d15d5635e98a7445b902851e42c9b729e5f';
+  const MASTER = 'fc38a15c9d583c5f83c09bb9ba334ffcb0ec85ee324418f9744475999ab71e48';
   const RELAYS = [
     'wss://adre.su',
     'wss://nostr.oxtr.dev',
@@ -31,7 +31,7 @@
     'wss://relay.damus.io',
     'wss://relay.ditto.pub'
   ];
-  const KIND = 30078, PUB_ROOM = 'ZONE-PUBLIC';
+  const KIND = 1, PUB_ROOM = 'ZONE-PUBLIC';
   const HACK_RANGE_M = 30, HACK_COOLDOWN_MS = 45 * 60 * 1000;
   const FACTIONS = [
     {t:'Одиночки',c:'#CFAF70'},{t:'Долг',c:'#E53935'},{t:'Свобода',c:'#7CB342'},
@@ -169,10 +169,15 @@
       ex: pkt.ex || '', amt: pkt.amt || 0, xp: pkt.xp || 0, rad: pkt.rad || 40
     };
     if (pkt.lat != null && pkt.lon != null) { full.lat = pkt.lat; full.lon = pkt.lon; }
-    const content = await encRoom(JSON.stringify(full), rm);
-    const tags = [['d', full.id], ['t', await roomTag(rm)]];
-    if (rm !== PUB_ROOM) tags.push(['t', await roomTag(PUB_ROOM)]);
-
+    const jsonStr = JSON.stringify(full);
+    const isPub = rm === PUB_ROOM;
+    const readable = full.tp === 'MSG'
+      ? `[${full.c}] ${full.m}`
+      : (full.tp === 'GPS' ? `[${full.c}] 📍 ${full.lat?.toFixed(5)}, ${full.lon?.toFixed(5)}` : '');
+    const content = isPub ? (readable || jsonStr) : await encRoom(jsonStr, rm);
+    const tags = [['t', await roomTag(rm)]];
+    if (isPub) tags.push(['zpda', jsonStr]);
+    else tags.push(['t', await roomTag(PUB_ROOM)]);
     let ev = { kind: KIND, pubkey: pub, created_at: Math.floor(Date.now() / 1000), tags, content };
 
     try {
@@ -221,11 +226,24 @@
     const pk = (ev.pubkey || '').toLowerCase();
     if (!pk || isBanned(pk)) return;
 
-    let raw;
-    try { raw = await decRoom(ev.content || ''); } catch (_) { return; }
+    const zTag = Array.isArray(ev.tags) ? ev.tags.find(t => t[0] === 'zpda' && t[1]) : null;
+    let raw = zTag ? zTag[1] : null;
+    if (!raw) {
+      try { raw = await decRoom(ev.content || ''); } catch (_) { return; }
+    }
     if (!raw) return;
 
-    let p; try { p = JSON.parse(raw); } catch (_) { return; }
+    let p;
+    try { p = JSON.parse(raw); }
+    catch (_) {
+      if ((ev.content || '').startsWith('ENC:')) return;
+      const body = String(ev.content || '').trim();
+      if (!body) return;
+      p = {
+        id: ev.id.slice(0, 12), ts: (ev.created_at || 0) * 1000, tp: 'MSG',
+        c: 'NOSTR-' + pk.slice(0, 4).toUpperCase(), f: 0, st: 0, to: 'ALL', rm: PUB_ROOM, m: body
+      };
+    }
     markSeen(ev.id);
 
     const myPk = getPub().toLowerCase(), myUp = S.call.trim().toUpperCase();
@@ -388,8 +406,8 @@
     const since = Math.floor(Date.now() / 1000) - 86400;
     const tags = [await roomTag(PUB_ROOM)];
     for (const r of S.rooms) tags.push(await roomTag(r.code));
-   const sub = JSON.stringify(['REQ', 'zpda', { kinds: [KIND], since, limit: 200 }]);
-    RELAYS.forEach(url => {
+  const sub = JSON.stringify(['REQ', 'zpda', { kinds: [KIND], '#t': tags, since, limit: 200 }]);
+   RELAYS.forEach(url => {
       let tmr = null;
       const open = () => {
         if (gen !== connGen) return;
