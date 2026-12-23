@@ -1,4 +1,4 @@
-const CACHE = 'zpda-shell-v30';
+const CACHE = 'zpda-shell-v31';
 const ASSETS = ['./', './index.html', './zone_app.js', './wiki.json', './manifest.json', './icon.png', './nostr.bundle.js', './zone_radio.js'];
 
 self.addEventListener('install', e => {
@@ -20,7 +20,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
 
-    e.respondWith(
+  e.respondWith(
     caches.open(CACHE).then(cache =>
       fetch(e.request).then(res => {
         if (res && res.status === 200) cache.put(e.request, res.clone());
@@ -28,4 +28,4 @@ self.addEventListener('fetch', e => {
       }).catch(() => cache.match(e.request, { ignoreSearch: true }))
     )
   );
-
+});
