@@ -388,7 +388,7 @@
     const since = Math.floor(Date.now() / 1000) - 86400;
     const tags = [await roomTag(PUB_ROOM)];
     for (const r of S.rooms) tags.push(await roomTag(r.code));
-    const sub = JSON.stringify(['REQ', 'zpda', { kinds: [KIND], '#t': tags, since, limit: 200 }]);
+   const sub = JSON.stringify(['REQ', 'zpda', { kinds: [KIND], since, limit: 200 }]);
     RELAYS.forEach(url => {
       let tmr = null;
       const open = () => {
