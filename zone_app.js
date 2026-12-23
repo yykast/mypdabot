@@ -22,7 +22,7 @@
   `;
   document.head.appendChild(stEl);
 
-  const MASTER = 'fc38a15c9d583c5f83c09bb9ba334ffcb0ec85ee324418f9744475999ab71e48';
+  const MASTER = '3c18bbc80515369afad54c4fa5f82d15d5635e98a7445b902851e42c9b729e5f';
   const RELAYS = [
     'wss://adre.su',
     'wss://nostr.oxtr.dev',
@@ -31,7 +31,7 @@
     'wss://relay.damus.io',
     'wss://relay.ditto.pub'
   ];
-  const KIND = 4195, PUB_ROOM = 'ZONE-PUBLIC';
+  const KIND = 30078, PUB_ROOM = 'ZONE-PUBLIC';
   const HACK_RANGE_M = 30, HACK_COOLDOWN_MS = 45 * 60 * 1000;
   const FACTIONS = [
     {t:'Одиночки',c:'#CFAF70'},{t:'Долг',c:'#E53935'},{t:'Свобода',c:'#7CB342'},
@@ -170,7 +170,7 @@
     };
     if (pkt.lat != null && pkt.lon != null) { full.lat = pkt.lat; full.lon = pkt.lon; }
     const content = await encRoom(JSON.stringify(full), rm);
-    const tags = [['t', await roomTag(rm)]];
+    const tags = [['d', full.id], ['t', await roomTag(rm)]];
     if (rm !== PUB_ROOM) tags.push(['t', await roomTag(PUB_ROOM)]);
 
     let ev = { kind: KIND, pubkey: pub, created_at: Math.floor(Date.now() / 1000), tags, content };
@@ -404,13 +404,14 @@
         };
         ws.onclose = ws.onerror = retry;
         ws.onmessage = e => {
-  if (gen !== connGen) return;
-  try {
-    const a = JSON.parse(e.data);
-    if (a[0] === 'EVENT' && a[2]) onEvent(a[2]);
-    else if (a[0] === 'OK' && a[2] === false) alert(`⚠ Релей ${url} отклонил:\n${a[3] || 'unknown'}`);
-  } catch (_) {}
-};
+          if (gen !== connGen) return;
+          try {
+            const a = JSON.parse(e.data);
+            if (a[0] === 'EVENT' && a[2]) onEvent(a[2]);
+            else if (a[0] === 'OK' && a[2] === false) console.warn('[RELAY OK:false]', url, a[1], a[3] || '');
+            else if (a[0] === 'NOTICE') console.warn('[RELAY NOTICE]', url, a[1] || '');
+          } catch (_) {}
+        };
       };
       open();
     });
