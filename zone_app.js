@@ -339,13 +339,20 @@
       const qid = (p.ex || '').split('|')[0]; const q = S.quests.find(x => x.id === qid);
       if (q && !q.multi && q.st === 0 && !fromMe) q.st = 3;
     } else if (tp === 'QUEST_APPROVED') {
-      const parts = (p.ex || '').split('|');
-      const qid = parts[0], targetPk = (parts[1] || '').toLowerCase();
-      const q = S.quests.find(x => x.id === qid);
-      if (q && (toMe || targetPk === myPk) && q.st !== 2) {
+      const qid = (p.ex || '').split('|')[0].trim();
+      const q = S.quests.find(x => x.id.toLowerCase() === qid.toLowerCase());
+      if (q && (toMe || q.st === 1) && q.st !== 2) {
         q.st = 2; S.ru += (q.ru || 0);
+        save();
         window.ZPDA_RADIO?.playMoney?.();
+        if (tab === 2) render();
         alert(`✅ Задание принято: ${q.tt} (+${q.ru} RU)`);
+      }
+    } else if (tp === 'QUEST_REJECTED') {
+      const qid = (p.ex || '').split('|')[0].trim();
+      const q = S.quests.find(x => x.id.toLowerCase() === qid.toLowerCase());
+      if (q && (toMe || q.st === 1)) {
+        alert(`❌ Заказчик отклонил сдачу: ${q.tt}`);
       }
     } else if (tp === 'QUEST_DONE' && toMe) {
       const qid = (p.ex || '').split('|')[0]; const q = S.quests.find(x => x.id === qid);
