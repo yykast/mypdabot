@@ -1,5 +1,6 @@
 (async () => {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
+  const linkify = s => esc(s).replace(/(https?:\/\/[^\s<]+)/g, "<a href='$1' target='_blank' rel='noopener' style='color:#7FB069;text-decoration:underline;word-break:break-all'>$1</a>");
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
 
@@ -769,7 +770,7 @@
       const brd = m.adm ? 'border-color:#cfaf70;' : '';
       const vBtn = m.vb ? `<div class="p-btn p-grn" style="margin-top:4px;display:inline-block" data-vb="${esc(m.id)}"><span>▶ СЛУШАТЬ РАЦИЮ (${m.vs || 2} сек)</span></div>` : '';
       const gBtn = (m.lat != null && m.lon != null) ? `<div class="p-btn" style="margin-top:4px;display:inline-block;border-color:#7fb069;color:#7fb069" data-gmap="${m.lat},${m.lon}"><span>🎯 ПОКАЗАТЬ НА КАРТЕ (${Number(m.lat).toFixed(4)}, ${Number(m.lon).toFixed(4)})</span></div>` : '';
-      return `<div class="p-card ${m.out ? 'out' : ''}" style="${brd}"><div style="color:${col};font-size:10px;font-weight:bold">${esc(m.c + tag + facTag + admTag)} • ${m.time}</div><div style="margin-top:2px">${esc(m.m)}</div>${vBtn}${gBtn}</div>`;
+      return `<div class="p-card ${m.out ? 'out' : ''}" style="${brd}"><div style="color:${col};font-size:10px;font-weight:bold">${esc(m.c + tag + facTag + admTag)} • ${m.time}</div><div style="margin-top:2px">${linkify(m.m)}</div>${vBtn}${gBtn}</div>`;
     }).join('');
     cb.scrollTop = cb.scrollHeight;
     cb.querySelectorAll('[data-vb]').forEach(b => b.onclick = () => {
@@ -878,7 +879,7 @@
       const inBar = netSub === 0 ? `<div style="display:flex;gap:5px;padding-top:6px"><div class="p-btn p-grn" id="bChatGps"><span>📍</span></div><input id="cInp" class="p-inp" style="flex:1" placeholder="Передача в ${esc(isDm ? dmTitle : rmTitle)}...">${micBtn}<div class="p-btn p-act" id="bSnd"><span>➤</span></div></div>` : '';
       let body = '';
       if (netSub === 0) body = `<div id="cBox" style="flex:1;overflow-y:auto"></div>`;
-      else if (netSub === 1) body = `<div style="flex:1;overflow-y:auto">${S.news.length ? S.news.map(n => `<div class="p-card"><div style="color:#cfaf70;font-weight:bold">[${esc(n.time)}] ${esc(n.a)}: ${esc(n.tt)}</div><div style="margin-top:3px">${esc(n.b)}</div></div>`).join('') : 'Сводок пока нет.'}</div>`;
+      else if (netSub === 1) body = `<div style="flex:1;overflow-y:auto">${S.news.length ? S.news.map(n => `<div class="p-card"><div style="color:#cfaf70;font-weight:bold">[${esc(n.time)}] ${esc(n.a)}: ${esc(n.tt)}</div><div style="margin-top:3px">${linkify(n.b)}</div></div>`).join('') : 'Сводок пока нет.'}</div>`;
       else {
         const list = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== myPk);
         body = `<div style="margin-bottom:5px"><div class="p-btn p-act" id="bClrPeers"><span>🧹 УБРАТЬ ОФЛАЙН (>1 ЧАСА)</span></div></div><div style="flex:1;overflow-y:auto">${list.length ? list.map(p => {
@@ -1006,7 +1007,7 @@
       const inBar = netSub === 0 ? `<div style="display:flex;gap:5px;padding-top:6px"><div class="p-btn p-grn" id="bChatGps" style="flex-shrink:0"><span>📍</span></div><input id="cInp" class="p-inp" style="flex:1;min-width:0" placeholder="Передача в ${esc(isDm ? dmTitle : rmTitle)}...">${micBtn}<div class="p-btn p-act" id="bSnd" style="flex-shrink:0"><span>➤</span></div></div>` : '';
       let body = '';
       if (netSub === 0) body = `<div id="cBox" style="flex:1;overflow-y:auto"></div>`;
-      else if (netSub === 1) body = `<div style="margin-bottom:6px"><div class="p-btn p-act" id="bNewNews"><span>📰 ОПУБЛИКОВАТЬ НОВОСТЬ</span></div></div><div style="flex:1;overflow-y:auto">${S.news.length ? S.news.map(n => `<div class="p-card"><div style="color:#cfaf70;font-weight:bold">[${esc(n.time)}] ${esc(n.a)}: ${esc(n.tt)}</div><div style="margin-top:3px">${esc(n.b)}</div></div>`).join('') : 'Сводок пока нет.'}</div>`;
+      else if (netSub === 1) body = `<div style="margin-bottom:6px"><div class="p-btn p-act" id="bNewNews"><span>📰 ОПУБЛИКОВАТЬ НОВОСТЬ</span></div></div><div style="flex:1;overflow-y:auto">${S.news.length ? S.news.map(n => `<div class="p-card"><div style="color:#cfaf70;font-weight:bold">[${esc(n.time)}] ${esc(n.a)}: ${esc(n.tt)}</div><div style="margin-top:3px">${linkify(n.b)}</div></div>`).join('') : 'Сводок пока нет.'}</div>`;
       else {
         const list = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== myPk);
         body = `<div style="flex:1;overflow-y:auto">${list.length ? list.map(p => {
