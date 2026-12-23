@@ -22,7 +22,7 @@
   `;
   document.head.appendChild(stEl);
 
-  const MASTER = 'fc38a15c9d583c5f83c09bb9ba334ffcb0ec85ee324418f9744475999ab71e48';
+  const MASTERS = ['fc38a15c9d583c5f83c09bb9ba334ffcb0ec85ee324418f9744475999ab71e48', '6db09f4411ad08cfcff6a30a12ab5da000f364554e23d5ce2062640a53da19e6'];
   const RELAYS = [
     'wss://adre.su',
     'wss://nostr.oxtr.dev',
@@ -72,7 +72,7 @@
   S.stash = Number(S.stash) || 0;
 
   const save = () => { S.msgs = S.msgs.slice(-150); S.delPins = S.delPins.slice(-300); localStorage.setItem('zpda_v2', JSON.stringify(S)); };
-  const isMaster = pk => (pk || '').toLowerCase() === MASTER;
+  const isMaster = pk => MASTERS.includes((pk || '').toLowerCase());
   const isAdmin = pk => { const c = (pk || '').toLowerCase(); return !!c && (isMaster(c) || S.mods.includes(c)); };
   const isBanned = pk => { const c = (pk || '').toLowerCase(); return !!c && !isAdmin(c) && S.bans.includes(c); };
 
