@@ -175,7 +175,7 @@
     if (!pub) { alert('⚠ Не удалось получить публичный ключ'); return null; }
     const rm = (pkt.rm || PUB_ROOM).toUpperCase();
     const toUp = (pkt.to || 'ALL').toUpperCase();
-    const isDm = toUp !== 'ALL' && /^[0-9A-F]{64}$/.test(toUp);
+    const isDm = toUp !== 'ALL' && /^[0-9A-F]{64}$/.test(toUp) && ['MSG','GPS','TX'].includes(pkt.tp || 'MSG');
     const full = {
       id: crypto.randomUUID().slice(0, 12), ts: Date.now(), tp: pkt.tp || 'MSG',
       c: (S.call || 'СТАЛКЕР-TG').trim().toUpperCase(), f: S.fac, st: S.st, rk: 120,
