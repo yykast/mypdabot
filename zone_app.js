@@ -338,9 +338,15 @@
     } else if (tp === 'QUEST_TAKE') {
       const qid = (p.ex || '').split('|')[0]; const q = S.quests.find(x => x.id === qid);
       if (q && !q.multi && q.st === 0 && !fromMe) q.st = 3;
-    } else if (tp === 'QUEST_APPROVED' && toMe) {
-      const qid = (p.ex || '').split('|')[0]; const q = S.quests.find(x => x.id === qid);
-      if (q && q.st !== 2) { q.st = 2; S.ru += q.ru; alert(`✅ Задание принято: ${q.tt} (+${q.ru} RU)`); }
+    } else if (tp === 'QUEST_APPROVED') {
+      const parts = (p.ex || '').split('|');
+      const qid = parts[0], targetPk = (parts[1] || '').toLowerCase();
+      const q = S.quests.find(x => x.id === qid);
+      if (q && (toMe || targetPk === myPk) && q.st !== 2) {
+        q.st = 2; S.ru += (q.ru || 0);
+        window.ZPDA_RADIO?.playMoney?.();
+        alert(`✅ Задание принято: ${q.tt} (+${q.ru} RU)`);
+      }
     } else if (tp === 'QUEST_DONE' && toMe) {
       const qid = (p.ex || '').split('|')[0]; const q = S.quests.find(x => x.id === qid);
       if (q && !q.multi && q.st !== 2) q.st = 2;
