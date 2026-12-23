@@ -396,6 +396,17 @@ markSeen(ev.id);
         danger: parts[1] || 'ИНФО',
         body: (parts[2] ? parts[2] + '\n\n' : '') + (p.m || '')
       });
+    } else if (tp === 'SYNC_REQ' && !fromMe && Date.now() - ts < 30000) {
+      const target = pk.toUpperCase();
+      S.pins.slice(0, 25).forEach(pin => {
+        if (!pin.exp || pin.exp > Date.now()) {
+          const w = PIN_META[pin.tp]?.w || pin.tp;
+          sendPkt({ tp: 'PIN', to: target, tt: pin.tt, m: pin.d || '', lat: pin.lat, lon: pin.lon, rad: pin.rad || 40, ex: `${w}|${pin.id}|${pin.exp || 0}` });
+        }
+      });
+      S.quests.filter(q => q.st === 0 || q.multi).slice(0, 15).forEach(q => {
+        sendPkt({ tp: 'QUEST', to: target, tt: q.tt, m: q.d || '', lat: q.lat, lon: q.lon, amt: q.ru || 0, xp: q.xp || 100, ex: `${q.id}|${q.code || ''}|${q.multi ? '1' : '0'}|${q.exp || 0}` });
+      });
     } else if (tp === 'EMISSION') {
       const age = Date.now() - ts;
       if (age > 120000) return;
@@ -420,8 +431,8 @@ markSeen(ev.id);
     const since = Math.floor(Date.now() / 1000) - 86400;
     const tags = [await roomTag(PUB_ROOM)];
     for (const r of S.rooms) tags.push(await roomTag(r.code));
-  const sub = JSON.stringify(['REQ', 'zpda', { kinds: [KIND], '#t': tags, since, limit: 200 }]);
-   RELAYS.forEach(url => {
+    const sub = JSON.stringify(['REQ', 'zpda', { kinds: [KIND], '#t': tags, since, limit: 200 }]);
+    RELAYS.forEach(url => {
       let tmr = null;
       const open = () => {
         if (gen !== connGen) return;
@@ -431,7 +442,10 @@ markSeen(ev.id);
           if (gen === connGen) {
             ws.send(sub);
             renderHdr();
-            if (Object.values(sockets).filter(w => w.readyState === 1).length === 1) sendPing();
+            if (Object.values(sockets).filter(w => w.readyState === 1).length === 1) {
+              sendPing();
+              sendPkt({ tp: 'SYNC_REQ', m: 'Запрос синхронизации' });
+            }
           } else ws.close();
         };
         ws.onclose = ws.onerror = retry;
@@ -448,7 +462,6 @@ markSeen(ev.id);
       open();
     });
   }
-
   function renderEmit() {
     const el = document.getElementById('emitBar');
     if (!el) return;
