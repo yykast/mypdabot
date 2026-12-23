@@ -259,7 +259,9 @@
     const adm = isAdmin(pk);
 
     if (pk !== myPk && !['TG_PING', 'TG_ACK'].includes(tp) && (p.c || '').toUpperCase() !== 'BRIDGE') {
-      S.peers[pk] = { ...S.peers[pk], pk, c: p.c || 'СТАЛКЕР', f: p.f || 0, st: p.st || 0, seen: ts, lat: p.lat ?? S.peers[pk]?.lat, lon: p.lon ?? S.peers[pk]?.lon };
+      const callUp = (p.c || 'СТАЛКЕР').trim().toUpperCase();
+      Object.keys(S.peers).forEach(k => { if (k !== pk && (S.peers[k]?.c || '').trim().toUpperCase() === callUp) delete S.peers[k]; });
+      S.peers[pk] = { ts: Date.now(), ...S.peers[pk], pk, c: p.c || 'СТАЛКЕР', f: p.f || 0, st: p.st || 0, seen: ts, lat: p.lat ?? S.peers[pk]?.lat, lon: p.lon ?? S.peers[pk]?.lon };
     }
     const time = new Date(ts).toTimeString().slice(0, 5);
     const toRaw = (p.to || 'ALL').trim();
@@ -879,7 +881,7 @@
       else if (netSub === 1) body = `<div style="flex:1;overflow-y:auto">${S.news.length ? S.news.map(n => `<div class="p-card"><div style="color:#cfaf70;font-weight:bold">[${esc(n.time)}] ${esc(n.a)}: ${esc(n.tt)}</div><div style="margin-top:3px">${esc(n.b)}</div></div>`).join('') : 'Сводок пока нет.'}</div>`;
       else {
         const list = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== myPk);
-        body = `<div style="flex:1;overflow-y:auto">${list.length ? list.map(p => {
+        body = `<div style="margin-bottom:5px"><div class="p-btn p-act" id="bClrPeers"><span>🧹 УБРАТЬ ОФЛАЙН (>1 ЧАСА)</span></div></div><div style="flex:1;overflow-y:auto">${list.length ? list.map(p => {
           const fc = FACTIONS[p.f] || FACTIONS[0], d = (hasGps && p.lat) ? ` • ${Math.round(distM(myLat, myLon, p.lat, p.lon))} м` : '';
           return `<div class="p-card"><div style="color:${fc.c};font-weight:bold">${esc(p.c)} [${fc.t}]${p.unr ? ` (+${p.unr})` : ''}</div><div style="font-size:10px;color:#86948e">${STATUSES[p.st] || ''}${d}</div><div style="display:flex;gap:5px;margin-top:6px"><div class="p-btn p-grn" style="flex:1" data-dm="${esc(p.pk)}"><span>💬 ЛС</span></div><div class="p-btn p-act" style="flex:1" data-ptx="${esc(p.pk)}"><span>💸 RU</span></div><div class="p-btn p-red" style="flex:1" data-phk="${esc(p.pk)}"><span>⚡ ВЗЛОМ</span></div></div></div>`;
         }).join('') : 'В эфире пока никого нет.'}</div>`;
@@ -887,6 +889,7 @@
       scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px">${subBar}${chBar}${dmBar}${chCfgBar}${body}${inBar}</div>`;
       scr.querySelectorAll('[data-ns]').forEach(b => b.onclick = () => { netSub = +b.dataset.ns; render(); });
       scr.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { room = b.dataset.rm; dmPeer = 'ALL'; render(); });
+      const bcp = document.getElementById('bClrPeers'); if (bcp) bcp.onclick = () => { const cut = Date.now() - 3600000; let del = 0; Object.keys(S.peers).forEach(k => { if ((S.peers[k]?.ts || 0) < cut) { delete S.peers[k]; del++; } }); save(); render(); alert(`🧹 Убрано офлайн-контактов: ${del}`); };
       scr.querySelectorAll('[data-dm]').forEach(b => b.onclick = () => { const p = S.peers[b.dataset.dm]; if (!p) return; p.unr = 0; dmPeer = p.pk; dmTitle = p.c; netSub = 0; save(); render(); });
       scr.querySelectorAll('[data-phk]').forEach(b => b.onclick = () => { const p = S.peers[b.dataset.phk]; if (p) startHack(p); });
       scr.querySelectorAll('[data-ptx]').forEach(b => b.onclick = () => { const p = S.peers[b.dataset.ptx]; if (!p) return; dmPeer = p.pk; dmTitle = p.c; netSub = 0; render(); document.getElementById('bTx')?.click(); });
