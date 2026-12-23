@@ -29,8 +29,14 @@
     'wss://nos.lol',
     'wss://relay.primal.net',
     'wss://relay.damus.io',
-    'wss://relay.ditto.pub'
+    'wss://relay.ditto.pub',
+    'wss://relay.snort.social',
+    'wss://nostr.wine',
+    'wss://offchain.pub',
+    'wss://nostr-pub.wellorder.net',
+    'wss://relay.nostr.band'
   ];
+
   const KIND = 1, PUB_ROOM = 'ZONE-PUBLIC';
   const HACK_RANGE_M = 30, HACK_COOLDOWN_MS = 45 * 60 * 1000;
   const FACTIONS = [
@@ -150,34 +156,89 @@
     delete S.peers[c];
   }
 
+      const outbox = [], evToMsg = {};
+  const flushOutbox = () => {
+    const openWs = Object.values(sockets).filter(ws => ws.readyState === 1);
+    if (!openWs.length || !outbox.length) return;
+    const now = Date.now();
+    for (let i = outbox.length - 1; i >= 0; i--) {
+      const it = outbox[i];
+      if (it.tries >= it.maxTries || now - it.ts > 180000) { outbox.splice(i, 1); continue; }
+      it.tries++;
+      openWs.forEach(ws => { try { ws.send(it.frame); } catch (_) {} });
+    }
+  };
+  setInterval(flushOutbox, 5000);
+
+  const roomTag = async rm => 'zpda_' + (await sha('STALKER_PDA_ROOM:' + rm)).slice(0, 16);
+  const dmKey = async (pkA, pkB) => {
+    const a = (pkA || '').toLowerCase(), b = (pkB || '').toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(a) || !/^[0-9a-f]{64}$/.test(b)) return null;
+    const pair = a < b ? `${a}:${b}` : `${b}:${a}`;
+    const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('STALKER_PDA_DM:' + pair));
+    return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+  };
+  const encDm = async (plain, pkA, pkB) => {
+    const k = await dmKey(pkA, pkB);
+    if (!k) return plain;
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const enc = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(plain)));
+    const out = new Uint8Array(12 + enc.length);
+    out.set(iv); out.set(enc, 12);
+    let bin = '';
+    for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
+    return 'ENC:' + btoa(bin);
+  };
+  const decDm = async (str, senderPk) => {
+    if (!str.startsWith('ENC:')) return str;
+    const bin = atob(str.slice(4));
+    const all = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) all[i] = bin.charCodeAt(i);
+    if (all.length < 16) return null;
+    const iv = all.slice(0, 12), data = all.slice(12);
+    const k = await dmKey(getPub(), senderPk);
+    if (!k) return null;
+    try { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, k, data)); }
+    catch (_) { return null; }
+  };
+  const distM = (a, b, c, d) => {
+    const R = 6371000, r = x => x * Math.PI / 180;
+    const x1 = r(a), y1 = r(b), x2 = r(c), y2 = r(d);
+    const h = Math.sin((x2 - x1) / 2) ** 2 + Math.cos(x1) * Math.cos(x2) * Math.sin((y2 - y1) / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  };
+
+  function purgeUser(targetPk) {
+    const c = (targetPk || '').toLowerCase();
+    if (!c) return;
+    S.msgs = S.msgs.filter(m => (m.pk || '').toLowerCase() !== c);
+    S.pins = S.pins.filter(p => (p.apk || '').toLowerCase() !== c);
+    S.quests = S.quests.filter(q => (q.ipk || '').toLowerCase() !== c);
+    delete S.peers[c];
+  }
   async function sendPkt(pkt) {
     const priv = (S.priv || '').trim().toLowerCase();
-    if (!window.NostrTools || !/^[0-9a-f]{64}$/.test(priv)) {
-      alert('⚠ Некорректный приватный ключ');
-      return null;
-    }
+    if (!window.NostrTools || !/^[0-9a-f]{64}$/.test(priv)) { alert('⚠ Некорректный приватный ключ'); return null; }
     const pub = getPub();
-    if (!pub) {
-      alert('⚠ Не удалось получить публичный ключ');
-      return null;
-    }
+    if (!pub) { alert('⚠ Не удалось получить публичный ключ'); return null; }
     const rm = (pkt.rm || PUB_ROOM).toUpperCase();
+    const toUp = (pkt.to || 'ALL').toUpperCase();
+    const isDm = toUp !== 'ALL' && /^[0-9A-F]{64}$/.test(toUp);
     const full = {
       id: crypto.randomUUID().slice(0, 12), ts: Date.now(), tp: pkt.tp || 'MSG',
       c: (S.call || 'СТАЛКЕР-TG').trim().toUpperCase(), f: S.fac, st: S.st, rk: 120,
-      to: (pkt.to || 'ALL').toUpperCase(), rm, tt: pkt.tt || '', m: pkt.m || '',
+      to: toUp, rm, tt: pkt.tt || '', m: pkt.m || '',
       ex: pkt.ex || '', amt: pkt.amt || 0, xp: pkt.xp || 0, rad: pkt.rad || 40
     };
     if (pkt.lat != null && pkt.lon != null) { full.lat = pkt.lat; full.lon = pkt.lon; }
     const jsonStr = JSON.stringify(full);
-    const isPub = rm === PUB_ROOM;
+    const isPub = rm === PUB_ROOM, isVoice = full.tp === 'VOICE';
     const readable = full.tp === 'MSG'
       ? `[${full.c}] ${full.m}`
       : (full.tp === 'GPS' ? `[${full.c}] 📍 ${full.lat?.toFixed(5)}, ${full.lon?.toFixed(5)}` : '');
-    const content = isPub ? (readable || jsonStr) : await encRoom(jsonStr, rm);
+    const content = isDm ? await encDm(jsonStr, pub, toUp) : (isPub ? (readable || jsonStr) : jsonStr);
     const tags = [['t', await roomTag(rm)]];
-    if (isPub) tags.push(['zpda', jsonStr]);
-    else tags.push(['t', await roomTag(PUB_ROOM)]);
+    if (isPub && !isVoice && !isDm) tags.push(['zpda', jsonStr]);
     let ev = { kind: KIND, pubkey: pub, created_at: Math.floor(Date.now() / 1000), tags, content };
 
     try {
@@ -197,23 +258,16 @@
       return null;
     }
 
-    if (!ev.sig || !ev.id || !ev.pubkey) {
-      alert('⚠ Не удалось подписать событие');
-      return null;
-    }
-
-    const openWs = Object.values(sockets).filter(ws => ws.readyState === 1);
-    if (!openWs.length) {
-      alert('⚠ Нет активных подключений к релеям');
-      return null;
-    }
-markSeen(ev.id);
+    if (!ev.sig || !ev.id || !ev.pubkey) { alert('⚠ Не удалось подписать событие'); return null; }
+    markSeen(ev.id);
+    evToMsg[ev.id] = full.id;
     const frame = JSON.stringify(['EVENT', ev]);
-    const push = () => Object.values(sockets).forEach(ws => { if (ws.readyState === 1) ws.send(frame); });
-    push(); setTimeout(push, 2000);
-    if (!['PING', 'ACK', 'TX_ACK', 'SYNC_REQ'].includes(full.tp)) {
-      window.ZPDA_RADIO?.playOut?.();
+    if (!['PING', 'SYNC_REQ'].includes(full.tp)) {
+      outbox.push({ evId: ev.id, frame, ts: Date.now(), tries: 1, maxTries: isVoice ? 12 : 36 });
+      if (outbox.length > 25) outbox.shift();
     }
+    Object.values(sockets).forEach(ws => { if (ws.readyState === 1) { try { ws.send(frame); } catch (_) {} } });
+    if (!['PING', 'ACK', 'TX_ACK', 'SYNC_REQ'].includes(full.tp)) window.ZPDA_RADIO?.playOut?.();
     return full;
   }
   const sendPing = () => sendPkt({
