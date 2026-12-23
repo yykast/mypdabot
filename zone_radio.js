@@ -317,11 +317,18 @@
       sel.appendChild(o);
     });
     const lbl = document.createElement('label');
-    lbl.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:11px;margin-bottom:10px;cursor:pointer';
+    lbl.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:11px;margin-bottom:6px;cursor:pointer';
     const chk = document.createElement('input');
     chk.type = 'checkbox';
     chk.checked = !!cfg.autoPlay;
     lbl.append(chk, ' Автоприём рации вслух');
+
+    const lbl2 = document.createElement('label');
+    lbl2.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:11px;margin-bottom:10px;cursor:pointer';
+    const chk2 = document.createElement('input');
+    chk2.type = 'checkbox';
+    chk2.checked = !!cfg.importantOnly;
+    lbl2.append(chk2, ' Звук только на ЛС, Выбросы, RU и Взлом');
 
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;gap:6px';
@@ -336,13 +343,14 @@
     bSave.onclick = () => {
       cfg.scheme = Number(sel.value) || 0;
       cfg.autoPlay = !!chk.checked;
+      cfg.importantOnly = !!chk2.checked;
       saveCfg();
       playOut();
       ov.remove();
     };
     bCls.onclick = () => ov.remove();
     row.append(bSave, bCls);
-    card.append(tit, sel, lbl, row);
+    card.append(tit, sel, lbl, lbl2, row);
     ov.appendChild(card);
     document.body.appendChild(ov);
   }
