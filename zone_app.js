@@ -336,24 +336,24 @@
     } else if (tp === 'QUEST_DEL' && adm && p.ex) {
       S.quests = S.quests.filter(x => x.id !== p.ex);
     } else if (tp === 'QUEST_TAKE') {
-      const q = S.quests.find(x => x.id === p.ex);
+      const qid = (p.ex || '').split('|')[0]; const q = S.quests.find(x => x.id === qid);
       if (q && !q.multi && q.st === 0 && !fromMe) q.st = 3;
     } else if (tp === 'QUEST_APPROVED' && toMe) {
-      const q = S.quests.find(x => x.id === p.ex);
+      const qid = (p.ex || '').split('|')[0]; const q = S.quests.find(x => x.id === qid);
       if (q && q.st !== 2) { q.st = 2; S.ru += q.ru; alert(`✅ Задание принято: ${q.tt} (+${q.ru} RU)`); }
     } else if (tp === 'QUEST_DONE' && toMe) {
-      const q = S.quests.find(x => x.id === p.ex);
+      const qid = (p.ex || '').split('|')[0]; const q = S.quests.find(x => x.id === qid);
       if (q && !q.multi && q.st !== 2) q.st = 2;
     } else if (tp === 'QUEST_REVIEW' && toMe) {
-      const q = S.quests.find(x => x.id === p.ex);
+      const qid = (p.ex || '').split('|')[0]; const q = S.quests.find(x => x.id === qid);
       if (q) { q.rev = pk; q.revCall = p.c; }
     } else if (tp === 'QUEST_REJECTED' && toMe) {
       alert(`❌ Заказчик отклонил сдачу: ${p.tt}`);
     } else if (tp === 'QUEST_CANCEL') {
-      const q = S.quests.find(x => x.id === p.ex);
+      const qid = (p.ex || '').split('|')[0]; const q = S.quests.find(x => x.id === qid);
       if (q) q.st = 3;
     } else if (tp === 'QUEST_DROP' && toMe) {
-      const q = S.quests.find(x => x.id === p.ex);
+      const qid = (p.ex || '').split('|')[0]; const q = S.quests.find(x => x.id === qid);
       if (q && !q.multi && q.st === 3) q.st = 0;
     } else if (tp === 'ROB_REQ' && toMe && !activeHack && Date.now() - ts < 25000) {
       if (S.emit && S.emit.phase === 2) return;
