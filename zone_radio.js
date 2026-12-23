@@ -1,6 +1,6 @@
 (() => {
-  const CFG_KEY = 'zpda_radio_cfg_v1';
-  let cfg = { scheme: 0, autoPlay: true }; // scheme: 0 = громко, 1 = тихо, 2 = без звука
+    const CFG_KEY = 'zpda_radio_cfg_v1';
+  let cfg = { scheme: 0, autoPlay: true, dmOnlySound: false };
   try {
     const saved = JSON.parse(localStorage.getItem(CFG_KEY) || 'null');
     if (saved && typeof saved === 'object') cfg = { ...cfg, ...saved };
