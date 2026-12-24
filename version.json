@@ -1,6 +1,6 @@
 {
-  "versionCode": 43,
-  "versionName": "4.3",
+  "versionCode": 44,
+  "versionName": "4.4",
   "apkUrl": "https://github.com/yykast/mypdabot/releases/download/v4.1/stalker-pda.apk",
   "notes": "Прошивка КПК v4.1: кликабельные ссылки в чате и сводке, выделение и копирование текста."
 }
