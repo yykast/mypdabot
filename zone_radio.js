@@ -175,8 +175,8 @@
     let mr;
     try {
       mr = mime
-        ? new MediaRecorder(micStream, { mimeType: mime, audioBitsPerSecond: 16000 })
-        : new MediaRecorder(micStream, { audioBitsPerSecond: 16000 });
+        ? new MediaRecorder(micStream, { mimeType: mime, audioBitsPerSecond: 8000 })
+        : new MediaRecorder(micStream, { audioBitsPerSecond: 8000 });
     } catch (_) {
       try { mr = new MediaRecorder(micStream); } catch (e) { return; }
     }
