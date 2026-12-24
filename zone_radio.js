@@ -350,7 +350,18 @@
     };
     bCls.onclick = () => ov.remove();
     row.append(bSave, bCls);
-    card.append(tit, sel, lbl, lbl2, row);
+    if (/Android/i.test(navigator.userAgent)) {
+      const bApk = document.createElement('a');
+      bApk.href = 'https://github.' + 'com/yykast/mypdabot/releases/latest/download/stalker-pda.apk';
+      bApk.target = '_blank';
+      bApk.rel = 'noopener';
+      bApk.className = 'p-btn p-grn';
+      bApk.style.cssText = 'display:flex;justify-content:center;padding:5px 8px;font-size:11px;margin-bottom:8px;text-decoration:none';
+      bApk.innerHTML = '<span>📲 СКАЧАТЬ APK (ANDROID)</span>';
+      card.append(tit, sel, lbl, lbl2, bApk, row);
+    } else {
+      card.append(tit, sel, lbl, lbl2, row);
+    }
     ov.appendChild(card);
     document.body.appendChild(ov);
   }

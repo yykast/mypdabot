@@ -25,6 +25,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
 
   const MASTERS = ['fc38a15c9d583c5f83c09bb9ba334ffcb0ec85ee324418f9744475999ab71e48', '6db09f4411ad08cfcff6a30a12ab5da000f364554e23d5ce2062640a53da19e6'];
   const RELAYS = [
+  "wss://easy-river-2754.a.tuna.free",
     'wss://adre.su',
     'wss://nostr.oxtr.dev',
     'wss://nos.lol',
@@ -56,7 +57,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
 
   const S = JSON.parse(localStorage.getItem('zpda_v2') || 'null') || {
     priv: '', call: 'СТАЛКЕР-TG', pass: '', hint: '', fac: 0, st: 0, ru: 0, wallets: {},
-    rooms: [], msgs: [], news: [], pins: [], delPins: [], quests: [], wiki: [], peers: {}, escrow: [], mods: [], bans: [],
+    rooms: [], msgs: [], news: [], pins: [], delPins: [], delQuests: [], quests: [], wiki: [], peers: {}, escrow: [], mods: [], bans: [],
     robLog: [], cancelledTx: [], emit: null, stash: 0
   };
   S.wallets = S.wallets || {};
@@ -333,10 +334,11 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
       S.pins = S.pins.filter(x => x.id !== p.ex);
     } else if (tp === 'QUEST') {
       const [qid, code, multi, expAt] = (p.ex || '').split('|');
-      if (qid && !S.quests.some(x => x.id === qid)) {
+      if (qid && !(S.delQuests || []).includes(qid) && !S.quests.some(x => x.id === qid)) {
         S.quests.unshift({ id: qid, tt: p.tt, d: p.m, c: p.c, ipk: pk, lat: p.lat, lon: p.lon, code: code || '', ru: amt, xp: p.xp || 100, multi: multi === '1', exp: +expAt || 0, st: 0 });
       }
     } else if (tp === 'QUEST_DEL' && adm && p.ex) {
+    if (!(S.delQuests || []).includes(p.ex)) S.delQuests = [...(S.delQuests || []), p.ex].slice(-200);
       S.quests = S.quests.filter(x => x.id !== p.ex);
     } else if (tp === 'QUEST_TAKE') {
       const qid = (p.ex || '').split('|')[0]; const q = S.quests.find(x => x.id === qid);
@@ -871,8 +873,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
       const curRm = S.rooms.find(x => x.code === room), rmTitle = room === PUB_ROOM ? PUB_ROOM : (curRm?.alias || room);
       const isDm = dmPeer !== 'ALL';
       const subBar = `<div style="display:flex;gap:5px;margin-bottom:5px">${['💬 ЧАТЫ', '📰 СВОДКА', '👥 КОНТАКТЫ'].map((t, i) => `<div class="p-btn ${netSub === i ? 'p-act' : ''}" style="flex:1" data-ns="${i}"><span>${t}</span></div>`).join('')}</div>`;
+      const offlineBar = netSub === 2 ? `<div style="display:flex;justify-content:flex-end;margin-bottom:5px"><div class="p-btn" id="bPruneOff"><span>🧹 ОФФЛАЙН (>1Ч)</span></div></div>` : '';
       const chBar = netSub === 0 ? `<div style="display:flex;gap:5px;overflow-x:auto;margin-bottom:5px"><div class="chip ${!isDm && room === PUB_ROOM ? 'act' : ''}" data-rm="${PUB_ROOM}">📡 ${PUB_ROOM}</div>${S.rooms.map(r => `<div class="chip ${!isDm && room === r.code ? 'act' : ''}" data-rm="${esc(r.code)}">🔒 ${esc(r.alias || r.code)}</div>`).join('')}<div class="chip" id="addRm">+ КАНАЛ</div></div>` : '';
-      const dmBar = (netSub === 0 && isDm) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#1d2a24;border:1px solid #7fb069;padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:#7fb069;font-size:11px;font-weight:bold">🔒 ЛС: ${esc(dmTitle)}</span><div style="display:flex;gap:4px"><div class="p-btn p-act" id="bTx"><span>💸 RU</span></div><div class="p-btn p-red" id="bHk"><span>⚡ ВЗЛОМ</span></div><div class="p-btn" id="bClrDm"><span>🧹</span></div></div></div>` : '';
+      const dmBar = (netSub === 0 && isDm) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#1d2a24;border:1px solid #7fb069;padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:#7fb069;font-size:11px;font-weight:bold">🔒 ЛС: ${esc(dmTitle)}</span><div style="display:flex;gap:4px"><div class="p-btn p-act" id="bTx"><span>💸 RU</span></div><div class="p-btn" id="bClrDm"><span>🧹</span></div></div></div>` : '';
       const chCfgBar = (netSub === 0 && !isDm && room !== PUB_ROOM) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#222018;border:1px solid #cfaf70;padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:#cfaf70;font-size:11px">🔒 ${esc(rmTitle)} [${esc(room)}]</span><div style="display:flex;gap:4px"><div class="p-btn p-grn" id="bInv"><span>➕ ПОЗВАТЬ</span></div><div class="p-btn" id="bChCfg"><span>⚙</span></div></div></div>` : '';
       const micOk = window.ZPDA_RADIO?.isMicReady();
       const micBtn = micOk ? `<div class="p-btn" id="bMic" style="border-color:#7fb069;color:#7fb069"><span>🎙</span></div>` : `<div class="p-btn p-act" id="bMicOn"><span>🎤 ВКЛ</span></div>`;
@@ -887,7 +890,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
           return `<div class="p-card"><div style="color:${fc.c};font-weight:bold">${esc(p.c)} [${fc.t}]${p.unr ? ` (+${p.unr})` : ''}</div><div style="font-size:10px;color:#86948e">${STATUSES[p.st] || ''}${d}</div><div style="display:flex;gap:5px;margin-top:6px"><div class="p-btn p-grn" style="flex:1" data-dm="${esc(p.pk)}"><span>💬 ЛС</span></div><div class="p-btn p-act" style="flex:1" data-ptx="${esc(p.pk)}"><span>💸 RU</span></div><div class="p-btn p-red" style="flex:1" data-phk="${esc(p.pk)}"><span>⚡ ВЗЛОМ</span></div></div></div>`;
         }).join('') : 'В эфире пока никого нет.'}</div>`;
       }
-      scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px">${subBar}${chBar}${dmBar}${chCfgBar}${body}${inBar}</div>`;
+      scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px">${subBar}${offlineBar}${chBar}${dmBar}${chCfgBar}${body}${inBar}</div>`;
       scr.querySelectorAll('[data-ns]').forEach(b => b.onclick = () => { netSub = +b.dataset.ns; render(); });
       scr.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { room = b.dataset.rm; dmPeer = 'ALL'; render(); });
       const bcp = document.getElementById('bClrPeers'); if (bcp) bcp.onclick = () => { const cut = Date.now() - 3600000; let del = 0; Object.keys(S.peers).forEach(k => { if ((S.peers[k]?.ts || 0) < cut) { delete S.peers[k]; del++; } }); save(); render(); alert(`🧹 Убрано офлайн-контактов: ${del}`); };
@@ -1022,6 +1025,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
       scr.querySelectorAll('[data-dm]').forEach(b => b.onclick = () => { const p = S.peers[b.dataset.dm]; if (!p) return; p.unr = 0; dmPeer = p.pk; dmTitle = p.c; netSub = 0; save(); render(); });
       scr.querySelectorAll('[data-phk]').forEach(b => b.onclick = () => { const p = S.peers[b.dataset.phk]; if (p) startHack(p); });
       scr.querySelectorAll('[data-ptx]').forEach(b => b.onclick = () => { const p = S.peers[b.dataset.ptx]; if (!p) return; dmPeer = p.pk; dmTitle = p.c; netSub = 0; render(); document.getElementById('bTx')?.click(); });
+      const bpo = document.getElementById('bPruneOff');
+      if (bpo) bpo.onclick = () => { const cut = Date.now() - 3600000; let n = 0; Object.keys(S.peers).forEach(k => { if ((S.peers[k].seen || 0) < cut) { delete S.peers[k]; n++; } }); save(); render(); toast(n ? `🧹 Удалено офлайн: ${n}` : 'Офлайн-контактов (>1ч) нет'); };
       const bnn = document.getElementById('bNewNews');
       if (bnn) bnn.onclick = async () => {
         const tt = (prompt('Заголовок новости:') || '').trim(); if (!tt) return;
@@ -1133,7 +1138,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
       scr.querySelectorAll('[data-qrev]').forEach(b => b.onclick = async () => { const q = S.quests.find(x => x.id === b.dataset.qrev); if (q) { q.st = 2; q.rev = ''; q.revCall = ''; await sendPkt({ tp: 'QUEST_APPROVED', to: (q.ipk || '').toUpperCase(), tt: q.tt, ex: q.id }); save(); render(); } });
       scr.querySelectorAll('[data-qrej]').forEach(b => b.onclick = async () => { const q = S.quests.find(x => x.id === b.dataset.qrej); if (q) { q.rev = ''; q.revCall = ''; await sendPkt({ tp: 'QUEST_REJECTED', to: (q.ipk || '').toUpperCase(), tt: q.tt, ex: q.id }); save(); render(); } });
       scr.querySelectorAll('[data-qm]').forEach(b => b.onclick = () => { const q = S.quests.find(x => x.id === b.dataset.qm); if (q) { mapLat = q.lat; mapLon = q.lon; mapZoom = 16; tab = 0; render(); } });
-      scr.querySelectorAll('[data-qdel]').forEach(b => b.onclick = async () => { if (myAdm && confirm('Удалить задание?')) { const qid = b.dataset.qdel; S.quests = S.quests.filter(x => x.id !== qid); await sendPkt({ tp: 'QUEST_DEL', ex: qid }); save(); render(); } });
+      scr.querySelectorAll('[data-qdel]').forEach(b => b.onclick = async () => { if (!myAdm) return; const qid = b.dataset.qdel; if (!(S.delQuests || []).includes(qid)) S.delQuests = [...(S.delQuests || []), qid].slice(-200); S.quests = S.quests.filter(x => x.id !== qid); save(); render(); toast('🗑 Задание удалено'); await sendPkt({ tp: 'QUEST_DEL', ex: qid }); });
 
         } else if (tab === 3) {
       const cats = ['ВСЕ', ...new Set(S.wiki.map(w => (w.cat || 'ИНФО').trim().toUpperCase()))];
@@ -1144,7 +1149,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
       scr.querySelectorAll('[data-wc]').forEach(b => b.onclick = () => { wikiCat = b.dataset.wc; render(); });
     } else {
       const admCard = myAdm ? `<div class="p-card" style="border-color:#cfaf70"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">👑 ПАНЕЛЬ УПРАВЛЕНИЯ [ШТАБ]</div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-act" style="flex:1" id="bAdmNews"><span>📰 НОВОСТЬ</span></div><div class="p-btn p-red" style="flex:1" id="bAdmEmit"><span>☢ ВЫБРОС</span></div></div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-grn" style="flex:1" id="bAdmRu"><span>💸 ВЫДАТЬ RU</span></div><div class="p-btn p-red" style="flex:1" id="bAdmBan"><span>🚫 БАН/РАЗБАН</span></div></div><div class="p-btn" id="bAdmStop"><span>⏹ СТОП ВЫБРОС</span></div></div>` : '';
-      scr.innerHTML = `<div style="padding:6px;overflow-y:auto;height:100%">${admCard}<div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">🔐 ВХОД ПО ПОЗЫВНОМУ И ПАРОЛЮ</div><input class="p-inp" id="pCall" value="${esc(S.call)}" placeholder="Позывной" style="margin-bottom:6px"><input class="p-inp" id="pPass" type="password" value="${esc(S.pass || '')}" placeholder="Пароль (мин. 4 символа)" style="margin-bottom:6px"><input class="p-inp" id="pHint" value="${esc(S.hint || '')}" placeholder="Подсказка (необязательно)" style="margin-bottom:6px"><div class="p-btn p-act" id="pLogin"><span>🔑 ВОЙТИ / ЗАКРЕПИТЬ ПОЗЫВНОЙ</span></div><div class="p-btn" id="pRename" style="margin-top:6px"><span>✏️ СМЕНИТЬ ПОЗЫВНОЙ</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">СТАТУС И ГРУППИРОВКА</div><select class="p-inp" id="pFac" style="margin-bottom:6px">${FACTIONS.map((f, i) => `<option value="${i}" ${S.fac === i ? 'selected' : ''}>${f.t}</option>`).join('')}</select><select class="p-inp" id="pSt" style="margin-bottom:6px">${STATUSES.map((s, i) => `<option value="${i}" ${S.st === i ? 'selected' : ''}>${s}</option>`).join('')}</select><div class="p-btn p-grn" id="pSave"><span>СОХРАНИТЬ СТАТУС</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold">БАЛАНС: ${S.ru} RU • ЯЧЕЙКА: ${S.stash || 0} RU</div><div style="font-size:10px;color:#86948e;word-break:break-all;margin:5px 0">ID: ${getPub()}</div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-act" style="flex:1" id="bToStash"><span>📥 В ЯЧЕЙКУ</span></div><div class="p-btn" style="flex:1" id="bFromStash"><span>📤 СНЯТЬ</span></div></div><div style="display:flex;gap:6px"><div class="p-btn" style="flex:1" id="pExp"><span>🔑 ЭКСПОРТ</span></div><div class="p-btn" style="flex:1" id="pImp"><span>📥 ИМПОРТ</span></div></div></div></div>`;
+      scr.innerHTML = `<div style="padding:6px;overflow-y:auto;height:100%">${admCard}<div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">🔐 ВХОД ПО ПОЗЫВНОМУ И ПАРОЛЮ</div><input class="p-inp" id="pCall" value="${esc(S.call)}" placeholder="Позывной" style="margin-bottom:6px"><input class="p-inp" id="pPass" type="password" value="${esc(S.pass || '')}" placeholder="Пароль (мин. 4 символа)" style="margin-bottom:6px"><input class="p-inp" id="pHint" value="${esc(S.hint || '')}" placeholder="Подсказка (необязательно)" style="margin-bottom:6px"><div class="p-btn p-act" id="pLogin"><span>🔑 ВОЙТИ / ЗАКРЕПИТЬ ПОЗЫВНОЙ</span></div><div class="p-btn" id="pRename" style="margin-top:6px"><span>✏️ СМЕНИТЬ ПОЗЫВНОЙ</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">СТАТУС И ГРУППИРОВКА</div><select class="p-inp" id="pFac" style="margin-bottom:6px">${FACTIONS.map((f, i) => `<option value="${i}" ${S.fac === i ? 'selected' : ''}>${f.t}</option>`).join('')}</select><select class="p-inp" id="pSt" style="margin-bottom:6px">${STATUSES.map((s, i) => `<option value="${i}" ${S.st === i ? 'selected' : ''}>${s}</option>`).join('')}</select><div class="p-btn p-grn" id="pSave"><span>СОХРАНИТЬ СТАТУС</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold">БАЛАНС: ${S.ru} RU • ЯЧЕЙКА: ${S.stash || 0} RU</div><div style="font-size:10px;color:#86948e;word-break:break-all;margin:5px 0">ID: ${getPub()}</div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-act" style="flex:1" id="bToStash"><span>📥 В ЯЧЕЙКУ</span></div><div class="p-btn" style="flex:1" id="bFromStash"><span>📤 СНЯТЬ</span></div>${(S.wlog || []).length ? `<div style="width:100%;margin-top:6px;border-top:1px solid #2b3532;padding-top:4px">${(S.wlog || []).slice(0, 8).map(w => `<div style="font-size:10px;line-height:1.35;color:${w.a > 0 ? '#7FB069' : '#E57373'}">[${esc(w.t)}] ${w.a > 0 ? '+' + w.a : w.a} RU • ${esc(w.p)} (${esc(w.r)})</div>`).join('')}</div>` : ''}</div><div style="display:flex;gap:6px"><div class="p-btn" style="flex:1" id="pExp"><span>🔑 ЭКСПОРТ</span></div><div class="p-btn" style="flex:1" id="pImp"><span>📥 ИМПОРТ</span></div></div></div></div>`;
       if (myAdm) {
         document.getElementById('bAdmNews').onclick = async () => {
           const tt = (prompt('Заголовок новости:') || '').trim(); if (!tt) return;
