@@ -1,6 +1,6 @@
 {
-  "versionCode": 44,
-  "versionName": "4.4",
+  "versionCode": 45,
+  "versionName": "4.5",
   "apkUrl": "https://github.com/yykast/mypdabot/releases/latest/download/stalker-pda.apk",
-  "notes": "Встроенный российский сервер-релей + туннель Tuna в 1 клик, мини-плеер рации и выход из системы."
+  "notes": "Поддержка любых Android (32/64-бит) для встроенного сервера + туннель Tuna в 1 клик."
 }
