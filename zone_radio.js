@@ -386,3 +386,68 @@
 })();
 
   
+
+
+window.getPttMode = function() {
+  return localStorage.getItem("pda_ptt_mode") || "hold";
+};
+window.togglePttMode = function() {
+  const next = window.getPttMode() === "hold" ? "tap" : "hold";
+  localStorage.setItem("pda_ptt_mode", next);
+  const btn = document.getElementById("btnPttMode");
+  if (btn) btn.textContent = next === "tap" ? "🎙 РАЦИЯ: НАЖАЛ / НАЖАЛ (КЛИК)" : "🎙 РАЦИЯ: УДЕРЖАНИЕ (PTT)";
+  if (navigator.vibrate) navigator.vibrate(30);
+};
+window.cancelVoiceRec = function() {
+  if (!recState) return;
+  recState.cancelled = true;
+  handleMicUp();
+};
+(function bindPttEnhancements() {
+  const apply = () => {
+    const b = document.getElementById("bMic");
+    if (!b || b.dataset.pttBound) return;
+    b.dataset.pttBound = "1";
+    b.style.userSelect = "none";
+    b.style.webkitUserSelect = "none";
+    b.style.webkitTouchCallout = "none";
+    b.style.touchAction = "none";
+    b.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); }, { passive: false });
+    b.addEventListener("selectstart", e => { e.preventDefault(); }, { passive: false });
+    b.onmousedown = null;
+    b.onmouseup = null;
+    b.ontouchstart = null;
+    b.ontouchend = null;
+    b.ontouchcancel = null;
+    b.onclick = null;
+    const onPress = (e) => {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      const mode = window.getPttMode();
+      if (mode === "tap") {
+        if (recState && !recState.stopped) {
+          if (navigator.vibrate) navigator.vibrate(25);
+          handleMicUp(b);
+        } else {
+          if (navigator.vibrate) navigator.vibrate(45);
+          if (typeof handleMicDown === "function") handleMicDown(b, window.onVoiceReady);
+        }
+      } else {
+        if (navigator.vibrate) navigator.vibrate(45);
+        if (typeof handleMicDown === "function") handleMicDown(b, window.onVoiceReady);
+      }
+    };
+    const onRelease = (e) => {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      if (window.getPttMode() === "hold" && recState && !recState.stopped) {
+        if (navigator.vibrate) navigator.vibrate(25);
+        handleMicUp(b);
+      }
+    };
+    b.addEventListener("pointerdown", onPress, { passive: false });
+    b.addEventListener("pointerup", onRelease, { passive: false });
+    b.addEventListener("pointercancel", onRelease, { passive: false });
+  };
+  setInterval(apply, 600);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", apply);
+  else apply();
+})();
