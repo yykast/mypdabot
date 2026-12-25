@@ -975,11 +975,11 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
       const bMicOn = document.getElementById('bMicOn');
       if (bMicOn) bMicOn.onclick = async () => { try { await window.ZPDA_RADIO?.requestMic(); render(); } catch (_) { alert('Нет доступа к микрофону'); } };
       const bmic = document.getElementById('bMic');
-      if (bmic) { window.ZPDA_RADIO?.bindMicButton?.(bmic, async (b64, sec) => { const pkt = await sendPkt({ tp: 'VOICE', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, ex: b64, amt: sec }); if (!pkt) return; S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: isDm ? dmPeer : 'ALL', adm: myAdm, rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, vb: b64, vs: sec, out: true }); save(); render(); });
-        bmic.style.touchAction = 'none';
-        bmic.onpointerdown = e => {
+      if (bmic) {
+        window.ZPDA_RADIO?.bindMicButton?.(bmic, async (b64, sec) => { const pkt = await sendPkt({ tp: 'VOICE', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, ex: b64, amt: sec }); if (!pkt) return; S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: isDm ? dmPeer : 'ALL', adm: myAdm, rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, vb: b64, vs: sec, out: true }); save(); render(); });
+        if (false) bmic.onpointerdown = e => {
           e.preventDefault(); try { bmic.setPointerCapture(e.pointerId); } catch (_) {}
-          if (false) ZPDA_RADIO.handleMicDown(bmic, async (b64, sec) => {
+          if (window.ZPDA_RADIO) ZPDA_RADIO.handleMicDown(bmic, async (b64, sec) => {
             const pkt = await sendPkt({ tp: 'VOICE', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, ex: b64, amt: sec });
             if (!pkt) return;
             S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: isDm ? dmPeer : 'ALL', adm: myAdm, rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, vb: b64, vs: sec, out: true });
@@ -1113,11 +1113,11 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
       const bMicOn = document.getElementById('bMicOn');
       if (bMicOn) bMicOn.onclick = async () => { try { await window.ZPDA_RADIO?.requestMic(); render(); } catch (_) { alert('Нет доступа к микрофону'); } };
       const bmic = document.getElementById('bMic');
-      if (bmic) { window.ZPDA_RADIO?.bindMicButton?.(bmic, async (b64, sec) => { const pkt = await sendPkt({ tp: 'VOICE', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, ex: b64, amt: sec }); if (!pkt) return; S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: isDm ? dmPeer : 'ALL', adm: myAdm, rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, vb: b64, vs: sec, out: true }); save(); render(); });
-        bmic.style.touchAction = 'none';
-        bmic.onpointerdown = e => {
+      if (bmic) {
+        window.ZPDA_RADIO?.bindMicButton?.(bmic, async (b64, sec) => { const pkt = await sendPkt({ tp: 'VOICE', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, ex: b64, amt: sec }); if (!pkt) return; S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: isDm ? dmPeer : 'ALL', adm: myAdm, rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, vb: b64, vs: sec, out: true }); save(); render(); });
+        if (false) bmic.onpointerdown = e => {
           e.preventDefault(); try { bmic.setPointerCapture(e.pointerId); } catch (_) {}
-          if (false) ZPDA_RADIO.handleMicDown(bmic, async (b64, sec) => {
+          if (window.ZPDA_RADIO) ZPDA_RADIO.handleMicDown(bmic, async (b64, sec) => {
             const pkt = await sendPkt({ tp: 'VOICE', to: 'ALL', rm: room, ex: b64, amt: sec });
             if (!pkt) return;
             S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: 'ALL', adm: myAdm, rm: room, m: `🎙 Радиопередача (${sec} сек)`, vb: b64, vs: sec, out: true });
