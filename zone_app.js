@@ -1,3 +1,4 @@
+document.addEventListener("click", e => { if (e.target && e.target.closest && e.target.closest("#bSend") && window.ZPDA_RADIO?.flushPendingVoice?.()) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 (async () => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
