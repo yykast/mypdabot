@@ -16,7 +16,7 @@
     #scr { flex: 1; overflow: hidden; position: relative; }
   </style>
 <style id="ptt-no-select">
-#bMic, #bMic * {
+#bMic, #bMic *, #bSend, #bSend *, #zpdaVoiceDraft, #zpdaVoiceDraft *, #nav, #nav * {
   user-select: none !important;
   -webkit-user-select: none !important;
   -webkit-touch-callout: none !important;
@@ -29,11 +29,11 @@
   <div id="app">
     <div id="hdr"></div>
     <div id="scr"></div>
-    <div id="nav" style="display:flex;flex-shrink:0;background:#181e1c;border-top:1px solid #3c4844;padding-bottom:env(safe-area-inset-bottom,0px);z-index:20"></div>
+    <div id="nav" style="display:flex;flex-shrink:0;background:#181e1c;border-top:1px solid #3c4844;padding-bottom:max(18px,env(safe-area-inset-bottom,18px));z-index:20"></div>
   </div>
   <script src="nostr.bundle.js"></script>
-  <script src="zone_radio.js?v=28"></script>
-  <script src="zone_app.js?v=28"></script>
+  <script src="zone_radio.js?v=29"></script>
+  <script src="zone_app.js?v=29"></script>
 
   <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');</script>
 </body>
