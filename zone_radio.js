@@ -401,7 +401,7 @@
     if (oldBox) oldBox.remove();
     if (!pendingVoice) {
       if (inp) { inp.style.display = ""; inp.placeholder = "Передача в эфир..."; }
-      const bSendOld = document.getElementById("bSend"); if (bSendOld) bSendOld.style.display = ""; if (bmic) { bmic.style.display = ""; bmic.style.background = ""; bmic.style.borderColor = "#7fb069"; bmic.style.color = "#7fb069"; bmic.innerHTML = "<span>🎙</span>"; }
+      Array.from(inp?.parentNode?.children || []).forEach(el => { el.style.display = ""; }); if (bmic) { bmic.style.background = ""; bmic.style.borderColor = "#7fb069"; bmic.style.color = "#7fb069"; bmic.innerHTML = "<span>🎙</span>"; }
       return;
     }
     if (inp) inp.style.display = "none";
@@ -444,8 +444,7 @@
     bGo.onpointerdown = bGo.onclick = e => { e.preventDefault(); e.stopPropagation(); navigator.vibrate?.(35); flushPendingVoice(); };
     bDel.onpointerdown = bDel.onclick = e => { e.preventDefault(); e.stopPropagation(); navigator.vibrate?.(20); clearPendingVoice(); };
     box.append(bPlay, bar, lbl, bDel, bGo);
-    const bSendOld = document.getElementById("bSend");
-    if (bSendOld) bSendOld.style.display = "none";
+    Array.from(inp?.parentNode?.children || []).forEach(el => { if (el !== box && el !== inp) el.style.display = "none"; });
     if (inp && inp.parentNode) inp.parentNode.insertBefore(box, inp);
   }
   function clearPendingVoice() {
