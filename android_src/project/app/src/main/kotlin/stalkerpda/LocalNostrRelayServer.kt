@@ -75,47 +75,60 @@ class LocalNostrRelayServer(
 
     private fun startEmbeddedTuna(subdomain: String, apiKey: String) {
         Thread {
-            try {
-                val nativeDir = context.applicationInfo.nativeLibraryDir
-                val bin = File(nativeDir, "libtuna.so")
-                if (!bin.exists()) {
-                    tunnelStatus = "Локальный режим (нет libtuna.so)"
-                    onStatsChanged?.invoke()
-                    return@Thread
-                }
-                val cfgDir = File(context.filesDir, "tuna_cfg").apply { mkdirs() }
-                val pb = ProcessBuilder(
-                    bin.absolutePath,
-                    "http",
-                    port.toString(),
-                    "--subdomain=$subdomain",
-                    "--api-key=$apiKey"
-                )
-                pb.directory(cfgDir)
-                pb.environment()["HOME"] = cfgDir.absolutePath
-                pb.environment()["TUNA_API_KEY"] = apiKey
-                pb.redirectErrorStream(true)
-
-                val proc = pb.start()
-                tunaProcess = proc
-                tunnelStatus = "🟡 Подключение к Tuna..."
+            val bin = File(context.applicationInfo.nativeLibraryDir, "libtuna.so")
+            if (!bin.exists()) {
+                tunnelStatus = "Локальный режим (нет libtuna.so)"
                 onStatsChanged?.invoke()
-
-                val reader = BufferedReader(InputStreamReader(proc.inputStream, StandardCharsets.UTF_8))
-                while (running.get()) {
-                    val line = reader.readLine() ?: break
-                    val clean = line.replace(Regex("\u001B\\[[;\\d]*m"), "").trim()
-                    if (clean.contains("Forwarding", ignoreCase = true) || clean.contains("online", ignoreCase = true) || clean.contains("tuna.free", ignoreCase = true)) {
-                        tunnelStatus = "🟢 Онлайн: wss://$subdomain.a.tuna.free"
-                        onStatsChanged?.invoke()
-                    } else if (clean.contains("ERR", ignoreCase = true) || clean.contains("error", ignoreCase = true) || clean.contains("failed", ignoreCase = true)) {
-                        tunnelStatus = "🔴 ${clean.take(65)}"
+                return@Thread
+            }
+            val cfgDir = File(context.filesDir, "tuna_cfg").apply { mkdirs() }
+            while (running.get()) {
+                var busySubdomain = false
+                try {
+                    val pb = ProcessBuilder(bin.absolutePath, "http", port.toString(), "--subdomain=$subdomain", "--api-key=$apiKey")
+                    pb.directory(cfgDir)
+                    pb.environment()["HOME"] = cfgDir.absolutePath
+                    pb.environment()["TUNA_API_KEY"] = apiKey
+                    pb.redirectErrorStream(true)
+                    val proc = pb.start()
+                    tunaProcess = proc
+                    if (!tunnelStatus.startsWith("🟡 Горячий резерв")) {
+                        tunnelStatus = "🟡 Подключение к Tuna..."
                         onStatsChanged?.invoke()
                     }
+                    val reader = BufferedReader(InputStreamReader(proc.inputStream, StandardCharsets.UTF_8))
+                    while (running.get()) {
+                        val line = reader.readLine() ?: break
+                        val clean = line.replace(Regex("\u001B\\[[;\\d]*m"), "").trim()
+                        if (clean.contains("Forwarding", ignoreCase = true) || clean.contains("online", ignoreCase = true) || clean.contains("tuna.free", ignoreCase = true)) {
+                            busySubdomain = false
+                            tunnelStatus = "🟢 Онлайн: wss://$subdomain.a.tuna.free"
+                            onStatsChanged?.invoke()
+                        } else if (clean.contains("Failed to get connection setting", ignoreCase = true) || clean.contains("already in use", ignoreCase = true)) {
+                            busySubdomain = true
+                            tunnelStatus = "🟡 Горячий резерв (занят другим сервером, проверка раз в 32с)"
+                            onStatsChanged?.invoke()
+                        } else if (clean.contains("ERR", ignoreCase = true) || clean.contains("error", ignoreCase = true) || clean.contains("failed", ignoreCase = true)) {
+                            if (!busySubdomain) {
+                                tunnelStatus = "🔴 ${clean.take(55)} (повтор 32с)"
+                                onStatsChanged?.invoke()
+                            }
+                        }
+                    }
+                    try { proc.waitFor() } catch (_: Exception) { }
+                } catch (e: Exception) {
+                    tunnelStatus = "🔴 Сбой туннеля: ${e.message} (повтор 32с)"
+                    onStatsChanged?.invoke()
+                } finally {
+                    try { tunaProcess?.destroy() } catch (_: Exception) { }
+                    tunaProcess = null
                 }
-            } catch (e: Exception) {
-                tunnelStatus = "🔴 Сбой туннеля: ${e.message}"
-                onStatsChanged?.invoke()
+                if (!running.get()) break
+                if (!busySubdomain && tunnelStatus.startsWith("🟢")) {
+                    tunnelStatus = "🟡 Переподключение туннеля (32с)..."
+                    onStatsChanged?.invoke()
+                }
+                try { Thread.sleep(32_000L) } catch (_: InterruptedException) { break }
             }
         }.start()
     }

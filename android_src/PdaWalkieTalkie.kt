@@ -42,6 +42,38 @@ class PdaWalkieTalkie(
                 .edit().putBoolean("ptt_auto_play", v).apply()
         }
 
+    var tapToTalkMode: Boolean
+        get() = context.getSharedPreferences("stalker_pda_prefs", Context.MODE_PRIVATE)
+            .getBoolean("ptt_tap_mode", true)
+        set(v) {
+            context.getSharedPreferences("stalker_pda_prefs", Context.MODE_PRIVATE)
+                .edit().putBoolean("ptt_tap_mode", v).apply()
+        }
+
+    fun isRoomSoundEnabled(room: String): Boolean =
+        !context.getSharedPreferences("stalker_pda_prefs", Context.MODE_PRIVATE)
+            .getBoolean("mute_snd_${room.uppercase()}", false)
+
+    fun toggleRoomSound(room: String): Boolean {
+        val k = "mute_snd_${room.uppercase()}"
+        val prefs = context.getSharedPreferences("stalker_pda_prefs", Context.MODE_PRIVATE)
+        val nextMuted = !prefs.getBoolean(k, false)
+        prefs.edit().putBoolean(k, nextMuted).apply()
+        return !nextMuted
+    }
+
+    fun isRoomVoiceEnabled(room: String): Boolean =
+        !context.getSharedPreferences("stalker_pda_prefs", Context.MODE_PRIVATE)
+            .getBoolean("mute_voc_${room.uppercase()}", false)
+
+    fun toggleRoomVoice(room: String): Boolean {
+        val k = "mute_voc_${room.uppercase()}"
+        val prefs = context.getSharedPreferences("stalker_pda_prefs", Context.MODE_PRIVATE)
+        val nextMuted = !prefs.getBoolean(k, false)
+        prefs.edit().putBoolean(k, nextMuted).apply()
+        return !nextMuted
+    }
+
     fun hasMicPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 

@@ -93,42 +93,75 @@ internal fun MainActivity.buildNetworkPage(): LinearLayout {
             }
         }
     }
+    var pendingVoiceB64: String? = null
+    var pendingVoiceSec: Int = 0
+    val draftBar = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        background = pdaBox("#13261C", "#7FB069", 5); setPadding(dp(8), dp(4), dp(8), dp(4)); visibility = View.GONE
+    }
+    val btnDraftPlay = Button(this).apply {
+        text = "▶"; textSize = 11f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+        setTextColor(Color.parseColor("#101413")); background = pdaParallelogram("#7FB069", "#7FB069", true, 5); setPadding(dp(10), dp(4), dp(10), dp(4))
+        setOnClickListener {
+            val b = pendingVoiceB64 ?: return@setOnClickListener
+            radio?.togglePlayBase64("DRAFT_VOICE", b)
+            text = if (radio?.playingMsgId == "DRAFT_VOICE" && radio?.isPaused != true) "⏸" else "▶"
+        }
+    }
+    val tvDraftLabel = TextView(this).apply { text = "🎙 Готово: 0:00"; setTextColor(Color.parseColor("#DCE3DF")); textSize = 11f; typeface = Typeface.MONOSPACE }
+    val btnDraftDel = Button(this).apply {
+        text = "✕"; textSize = 11f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+        setTextColor(Color.parseColor("#FF5252")); background = pdaBox("#181E1C", "#FF5252", 4); setPadding(dp(9), dp(4), dp(9), dp(4))
+        setOnClickListener {
+            if (radio?.playingMsgId == "DRAFT_VOICE") radio?.stopPlayback()
+            pendingVoiceB64 = null; pendingVoiceSec = 0; draftBar.visibility = View.GONE; etChatInput.visibility = View.VISIBLE
+        }
+    }
+    val btnDraftSend = Button(this).apply {
+        text = "➤"; textSize = 12f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+        setTextColor(Color.parseColor("#101413")); background = pdaBox("#7FB069", "#7FB069", 4); setPadding(dp(11), dp(4), dp(11), dp(4))
+        setOnClickListener {
+            val b = pendingVoiceB64 ?: return@setOnClickListener; val sec = pendingVoiceSec
+            if (radio?.playingMsgId == "DRAFT_VOICE") radio?.stopPlayback()
+            pendingVoiceB64 = null; pendingVoiceSec = 0; draftBar.visibility = View.GONE; etChatInput.visibility = View.VISIBLE
+            zone?.sendVoiceMessage(b, sec, chatPeerPubOrAll, activeChannelCode)
+        }
+    }
+    draftBar.addView(btnDraftPlay, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+    draftBar.addView(tvDraftLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+    draftBar.addView(btnDraftDel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+    draftBar.addView(btnDraftSend)
     val btnPtt = Button(this).apply {
         text = "🎙"; textSize = 14f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
-        setTextColor(Color.parseColor("#DCE3DF"))
-        background = pdaBox("#252E2B", "#7FB069", 4)
-        setPadding(dp(12), dp(6), dp(12), dp(6))
+        setTextColor(Color.parseColor("#DCE3DF")); background = pdaBox("#252E2B", "#7FB069", 4); setPadding(dp(12), dp(6), dp(12), dp(6))
         @Suppress("ClickableViewAccessibility")
         setOnTouchListener { v, ev ->
             val r = radio ?: return@setOnTouchListener false
+            val isTap = r.tapToTalkMode
             when (ev.action) {
                 MotionEvent.ACTION_DOWN -> {
                     v.parent?.requestDisallowInterceptTouchEvent(true)
-                    if (!r.hasMicPermission()) {
-                        Toast.makeText(this@buildNetworkPage, "Нет разрешения на микрофон", Toast.LENGTH_SHORT).show()
+                    if (isTap && r.isRecording) {
+                        pttHandler.removeCallbacks(pttTicker); v.background = pdaBox("#252E2B", "#7FB069", 4)
+                        val roomTitle = nostr?.getChannelDisplayTitle(activeChannelCode) ?: activeChannelCode
+                        etChatInput.hint = if (chatPeerPubOrAll == "ALL") "В канал ($roomTitle)..." else "Лично для $chatPeerTitle..."
+                        val res = r.stopAndEncode()
+                        if (res != null) { pendingVoiceB64 = res.first; pendingVoiceSec = res.second; tvDraftLabel.text = "🎙 Готово: 0:0${res.second}"; btnDraftPlay.text = "▶"; etChatInput.visibility = View.GONE; draftBar.visibility = View.VISIBLE }
                         return@setOnTouchListener true
                     }
-                    if (r.startRecording()) {
-                        pttStartMs = System.currentTimeMillis()
-                        v.background = pdaBox("#B71C1C", "#FF5252", 4)
-                        etChatInput.hint = "🔴 ЭФИР: 0/6 сек..."
-                        pttHandler.postDelayed(pttTicker, 250L)
-                    }
+                    if (!r.hasMicPermission()) { Toast.makeText(this@buildNetworkPage, "Нет разрешения на микрофон", Toast.LENGTH_SHORT).show(); return@setOnTouchListener true }
+                    if (r.startRecording()) { pttStartMs = System.currentTimeMillis(); v.background = pdaBox("#B71C1C", "#FF5252", 4); etChatInput.hint = "🔴 ЭФИР: 0/6 сек..."; pttHandler.postDelayed(pttTicker, 250L) }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> true
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.parent?.requestDisallowInterceptTouchEvent(false)
-                    pttHandler.removeCallbacks(pttTicker)
-                    v.background = pdaBox("#252E2B", "#7FB069", 4)
+                    if (isTap) return@setOnTouchListener true
+                    pttHandler.removeCallbacks(pttTicker); v.background = pdaBox("#252E2B", "#7FB069", 4)
                     val roomTitle = nostr?.getChannelDisplayTitle(activeChannelCode) ?: activeChannelCode
                     etChatInput.hint = if (chatPeerPubOrAll == "ALL") "В канал ($roomTitle)..." else "Лично для $chatPeerTitle..."
                     val res = r.stopAndEncode()
-                    if (res != null) {
-                        zone?.sendVoiceMessage(res.first, res.second, chatPeerPubOrAll, activeChannelCode)
-                    } else if (System.currentTimeMillis() - pttStartMs >= 400L) {
-                        Toast.makeText(this@buildNetworkPage, "Сбой записи или нет сети", Toast.LENGTH_SHORT).show()
-                    }
+                    if (res != null) zone?.sendVoiceMessage(res.first, res.second, chatPeerPubOrAll, activeChannelCode)
                     true
                 }
                 else -> false
@@ -148,6 +181,7 @@ internal fun MainActivity.buildNetworkPage(): LinearLayout {
         }
     }
     netInputBar.addView(btnGps)
+    netInputBar.addView(draftBar, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
     netInputBar.addView(etChatInput, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
     netInputBar.addView(btnPtt, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(4) })
     netInputBar.addView(btnSend)
@@ -373,27 +407,20 @@ internal fun MainActivity.refreshNetworkTab() {
                 })
                 dmHeaderBox.addView(dmBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) })
             }
-        } else if (!isTyping && activeChannelCode != NostrZoneClient.PUBLIC_ROOM && dmHeaderBox != null) {
-            val chBar = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                background = pdaBox("#222018", "#CFAF70", 4); setPadding(dp(8), dp(5), dp(8), dp(5))
+        } else if (!isTyping && dmHeaderBox != null) {
+            val isPub = (activeChannelCode == NostrZoneClient.PUBLIC_ROOM)
+            val sndOn = radio?.isRoomSoundEnabled(activeChannelCode) != false
+            val vocOn = radio?.isRoomVoiceEnabled(activeChannelCode) != false
+            val tapOn = radio?.tapToTalkMode != false
+            val chBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = pdaBox(if (isPub) "#181E1C" else "#222018", if (isPub) "#3C4844" else "#CFAF70", 4); setPadding(dp(8), dp(4), dp(8), dp(4)) }
+            chBar.addView(TextView(this).apply { text = if (isPub) "📡 ОБЩИЙ ЭФИР" else "🔒 $roomTitle"; setTextColor(Color.parseColor(if (isPub) "#86948E" else "#CFAF70")); textSize = 10f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            chBar.addView(Button(this).apply { text = if (sndOn) "🔊" else "🔇"; textSize = 10f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0; setTextColor(Color.parseColor(if (sndOn) "#101413" else "#DCE3DF")); background = pdaBox(if (sndOn) "#7FB069" else "#252E2B", "#3C4844", 4); setPadding(dp(7), dp(3), dp(7), dp(3)); setOnClickListener { radio?.toggleRoomSound(activeChannelCode); lastRenderedNetFingerprint = ""; refreshNetworkTab() } }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(3) })
+            chBar.addView(Button(this).apply { text = if (vocOn) "🎙 АВТО" else "🎙 ВЫКЛ"; textSize = 9.5f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0; setTextColor(Color.parseColor(if (vocOn) "#101413" else "#DCE3DF")); background = pdaBox(if (vocOn) "#7FB069" else "#252E2B", "#3C4844", 4); setPadding(dp(7), dp(3), dp(7), dp(3)); setOnClickListener { radio?.toggleRoomVoice(activeChannelCode); lastRenderedNetFingerprint = ""; refreshNetworkTab() } }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(3) })
+            chBar.addView(Button(this).apply { text = if (tapOn) "КЛИК" else "PTT"; textSize = 9.5f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0; setTextColor(Color.parseColor("#CFAF70")); background = pdaBox("#252E2B", "#CFAF70", 4); setPadding(dp(7), dp(3), dp(7), dp(3)); setOnClickListener { radio?.let { it.tapToTalkMode = !it.tapToTalkMode }; lastRenderedNetFingerprint = ""; refreshNetworkTab() } }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = if (isPub) 0 else dp(3) })
+            if (!isPub) {
+                chBar.addView(Button(this).apply { text = "➕"; textSize = 10f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0; setTextColor(Color.parseColor("#101413")); background = pdaBox("#7FB069", "#7FB069", 4); setPadding(dp(7), dp(3), dp(7), dp(3)); setOnClickListener { showInviteToChannelDialog(activeChannelCode, roomTitle) } }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(3) })
+                chBar.addView(Button(this).apply { text = "⚙"; textSize = 10f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0; setTextColor(Color.parseColor("#DCE3DF")); background = pdaBox("#252E2B", "#3C4844", 4); setPadding(dp(7), dp(3), dp(7), dp(3)); setOnClickListener { showChannelManageDialog(activeChannelCode) } })
             }
-            chBar.addView(TextView(this).apply {
-                text = "🔒 $roomTitle [$activeChannelCode]"; setTextColor(Color.parseColor("#CFAF70"))
-                textSize = 10.5f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            chBar.addView(Button(this).apply {
-                text = "➕ ПОЗВАТЬ"; textSize = 9.5f; minHeight = 0; minimumHeight = 0
-                setTextColor(Color.parseColor("#101413")); background = pdaParallelogram("#7FB069", "#7FB069", true, 6)
-                setPadding(dp(10), dp(4), dp(10), dp(4))
-                setOnClickListener { showInviteToChannelDialog(activeChannelCode, roomTitle) }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(4) })
-            chBar.addView(Button(this).apply {
-                text = "⚙"; textSize = 11f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
-                setTextColor(Color.parseColor("#DCE3DF")); background = pdaBox("#252E2B", "#3C4844", 4)
-                setPadding(dp(8), dp(3), dp(8), dp(3))
-                setOnClickListener { showChannelManageDialog(activeChannelCode) }
-            })
             dmHeaderBox.addView(chBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) })
         }
 

@@ -1344,7 +1344,7 @@ class ZoneEngine(
                         ChatEntry(pkt.id, nowTime(), pkt.senderCall, authorPub, pkt.factionId, if (isToMe) myCallsign else "ALL", pkt.room, pkt.text, false, pkt.lat, pkt.lon, pkt.isAdminSigned)
                     )
                     saveChat()
-                    sound.playIncoming(isToMe)
+                    if (isToMe || radio?.isRoomSoundEnabled(pkt.room) != false) sound.playIncoming(isToMe)
                     if (isToMe) onIncomingAlert?.invoke("📍 Маяк в ЛС от ${pkt.senderCall}", pkt.text, true)
                 }
             }
@@ -1366,7 +1366,7 @@ class ZoneEngine(
                     ChatEntry(pkt.id, nowTime(), pkt.senderCall, authorPub, pkt.factionId, if (isToMe) myCallsign else "ALL", pkt.room, pkt.text, false, pkt.lat, pkt.lon, pkt.isAdminSigned)
                 )
                 saveChat()
-                sound.playIncoming(isToMe)
+                if (isToMe || radio?.isRoomSoundEnabled(pkt.room) != false) sound.playIncoming(isToMe)
                 onIncomingAlert?.invoke(if (isToMe) "ЛС от ${pkt.senderCall}" else "${pkt.senderCall} [${pkt.room}]", pkt.text, isToMe)
             }
             "ROOM_INV" -> {
@@ -1405,11 +1405,11 @@ class ZoneEngine(
                     )
                 )
                 saveChat()
-                val canAutoPlay = radio?.autoPlayRadio == true && (!sound.isMuted() || isHeadsetConnected())
+                val canAutoPlay = radio?.autoPlayRadio == true && (isToMe || radio?.isRoomVoiceEnabled(pkt.room) != false) && (!sound.isMuted() || isHeadsetConnected())
                 if (canAutoPlay) {
                     radio?.playBase64Audio(pkt.extra, isIncoming = true)
                 } else {
-                    sound.playIncoming(isToMe)
+                    if (isToMe || radio?.isRoomSoundEnabled(pkt.room) != false) sound.playIncoming(isToMe)
                 }
                 onIncomingAlert?.invoke(
                     if (isToMe) "🎙 Рация (ЛС) от ${pkt.senderCall}" else "🎙 Рация [${pkt.room}]: ${pkt.senderCall}",

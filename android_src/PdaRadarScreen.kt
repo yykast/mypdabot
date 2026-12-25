@@ -13,7 +13,9 @@ import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.view.MotionEvent
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RadioButton
@@ -41,6 +43,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.tan
+
+private var mapFollowMe = false
+private var pinDistFilterMeters = 0f
+private var pinGroupFilterMode = "ALL"
 
 private fun pdaDarkMapFilter(): ColorMatrixColorFilter {
     val inv = floatArrayOf(
@@ -223,21 +229,6 @@ internal fun MainActivity.buildRadarAndMapPage(): LinearLayout {
     }
 
     var isSat = false
-    val btnCenterMe = Button(this).apply {
-        text = "◎"
-        textSize = 11f
-        minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
-        setTextColor(Color.parseColor("#7FB069"))
-        background = pdaBox("#252E2B", "#3C4844", 4)
-        setPadding(dp(7), dp(3), dp(7), dp(3))
-        visibility = View.GONE
-        setOnClickListener {
-            val z = zone ?: return@setOnClickListener
-            if (z.hasGps) osmMap?.controller?.animateTo(GeoPoint(z.myLat, z.myLon))
-            else Toast.makeText(this@buildRadarAndMapPage, "Ожидание GPS...", Toast.LENGTH_SHORT).show()
-        }
-    }
-
     val btnDownloadMap = Button(this).apply {
         text = "📥"
         textSize = 10f
@@ -254,7 +245,6 @@ internal fun MainActivity.buildRadarAndMapPage(): LinearLayout {
     topCtrl.addView(tvRadarStatus, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
     topCtrl.addView(btnSwitchLayer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(3) })
     topCtrl.addView(btnRangeOrSat, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(3) })
-    topCtrl.addView(btnCenterMe, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(3) })
     topCtrl.addView(btnDownloadMap)
     leftCol.addView(topCtrl, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) })
     val stack = FrameLayout(this)
@@ -281,6 +271,37 @@ internal fun MainActivity.buildRadarAndMapPage(): LinearLayout {
             satBase + MapTileIndex.getZoom(idx) + "/" + MapTileIndex.getY(idx) + "/" + MapTileIndex.getX(idx)
     }
 
+    val floatingZoomCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+    val btnFollowMe = Button(this).apply {
+        text = if (mapFollowMe) "◎ СЛЕЖУ" else "◎ Я"; textSize = 9.5f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+        typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.parseColor("#101413"))
+        background = pdaBox(if (mapFollowMe) "#7FB069" else "#CFAF70", if (mapFollowMe) "#7FB069" else "#CFAF70", 4)
+        setPadding(dp(8), dp(5), dp(8), dp(5)); visibility = View.GONE
+        setOnClickListener {
+            val z = zone ?: return@setOnClickListener
+            if (!z.hasGps) { Toast.makeText(this@buildRadarAndMapPage, "Ожидание GPS...", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            mapFollowMe = !mapFollowMe; text = if (mapFollowMe) "◎ СЛЕЖУ" else "◎ Я"
+            background = pdaBox(if (mapFollowMe) "#7FB069" else "#CFAF70", if (mapFollowMe) "#7FB069" else "#CFAF70", 4)
+            osmMap?.controller?.animateTo(GeoPoint(z.myLat, z.myLon))
+            if ((osmMap?.zoomLevelDouble ?: 14.0) < 15.0) osmMap?.controller?.setZoom(16.0)
+        }
+    }
+    val btnZoomPlus = Button(this).apply {
+        text = "+"; textSize = 14f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+        typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.parseColor("#DCE3DF"))
+        background = pdaBox("#181E1C", "#3C4844", 4); setPadding(dp(11), dp(3), dp(11), dp(3))
+        setOnClickListener { if (isMapLayerMode) osmMap?.controller?.zoomIn() else btnRangeOrSat.text = radarView.zoomIn() }
+    }
+    val btnZoomMinus = Button(this).apply {
+        text = "−"; textSize = 14f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+        typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.parseColor("#DCE3DF"))
+        background = pdaBox("#181E1C", "#3C4844", 4); setPadding(dp(11), dp(3), dp(11), dp(3))
+        setOnClickListener { if (isMapLayerMode) osmMap?.controller?.zoomOut() else btnRangeOrSat.text = radarView.zoomOut() }
+    }
+    floatingZoomCol.addView(btnFollowMe, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
+    floatingZoomCol.addView(btnZoomPlus, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
+    floatingZoomCol.addView(btnZoomMinus)
+
     val map = MapView(this).apply {
         visibility = View.GONE
         setTileSource(TileSourceFactory.MAPNIK)
@@ -289,6 +310,8 @@ internal fun MainActivity.buildRadarAndMapPage(): LinearLayout {
         zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
         controller.setZoom(14.0)
         controller.setCenter(GeoPoint(55.0120, 36.4650))
+        @Suppress("ClickableViewAccessibility")
+        setOnTouchListener { _, ev -> if (ev.action == MotionEvent.ACTION_MOVE && mapFollowMe) { mapFollowMe = false; btnFollowMe.text = "◎ Я"; btnFollowMe.background = pdaBox("#CFAF70", "#CFAF70", 4) }; false }
     }
     osmMap = map
 
@@ -319,7 +342,7 @@ internal fun MainActivity.buildRadarAndMapPage(): LinearLayout {
     btnSwitchLayer.setOnClickListener {
         isMapLayerMode = !isMapLayerMode
         btnDownloadMap.visibility = if (isMapLayerMode) View.VISIBLE else View.GONE
-        btnCenterMe.visibility = if (isMapLayerMode) View.VISIBLE else View.GONE
+        btnFollowMe.visibility = if (isMapLayerMode) View.VISIBLE else View.GONE
         crosshairView.visibility = if (isMapLayerMode) View.VISIBLE else View.GONE
         if (isMapLayerMode) {
             radarView.visibility = View.GONE
@@ -391,6 +414,7 @@ internal fun MainActivity.buildRadarAndMapPage(): LinearLayout {
     stack.addView(map, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     stack.addView(crosshairView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     stack.addView(emissionNoiseView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    stack.addView(floatingZoomCol, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = dp(8); marginEnd = dp(8) })
     leftCol.addView(stack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
     val rightCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -419,7 +443,11 @@ internal fun MainActivity.buildRadarAndMapPage(): LinearLayout {
     }
     btnRow.addView(btnBeacon, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
     btnRow.addView(btnAddPin, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-    rightCol.addView(btnRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) })
+    rightCol.addView(btnRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
+    val fScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+    val fRow = LinearLayout(this).apply { tag = "pin_filter_row"; orientation = LinearLayout.HORIZONTAL }
+    fScroll.addView(fRow)
+    rightCol.addView(fScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
 
     val sc = ScrollView(this)
     radarTargetsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -490,14 +518,53 @@ private fun MainActivity.makePinMarkerDrawable(icon: String, colorHex: String): 
 
 internal fun MainActivity.refreshRadarAndMapTab() {
     val z = zone ?: return
+    val n = nostr
+    val myPub = n?.pubKeyHex.orEmpty()
+    pageViews.getOrNull(0)?.findViewWithTag<LinearLayout>("pin_filter_row")?.let { row ->
+        row.removeAllViews()
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(4) }
+        for ((dv, lbl) in listOf(0f to "🌐 ВСЕ", 50000f to "<50КМ", 5000f to "<5КМ", 1000f to "<1КМ")) {
+            val act = (pinDistFilterMeters == dv)
+            row.addView(TextView(this).apply {
+                text = lbl; textSize = 9.5f; typeface = Typeface.MONOSPACE; if (act) setTypeface(typeface, Typeface.BOLD)
+                setTextColor(Color.parseColor(if (act) "#101413" else "#DCE3DF"))
+                background = pdaBox(if (act) "#CFAF70" else "#181E1C", if (act) "#CFAF70" else "#3C4844", 4)
+                setPadding(dp(7), dp(4), dp(7), dp(4)); setOnClickListener { pinDistFilterMeters = dv; refreshRadarAndMapTab() }
+            }, lp)
+        }
+        for ((gc, lbl) in listOf("ALL" to "👥 ВСЕ", "MINE" to "⭐ МОИ", "FAC" to "🛡 ГРУППА", "STAFF" to "👑 ШТАБ")) {
+            val act = (pinGroupFilterMode == gc)
+            row.addView(TextView(this).apply {
+                text = lbl; textSize = 9.5f; typeface = Typeface.MONOSPACE; if (act) setTypeface(typeface, Typeface.BOLD)
+                setTextColor(Color.parseColor(if (act) "#101413" else "#DCE3DF"))
+                background = pdaBox(if (act) "#7FB069" else "#181E1C", if (act) "#7FB069" else "#3C4844", 4)
+                setPadding(dp(7), dp(4), dp(7), dp(4)); setOnClickListener { pinGroupFilterMode = gc; refreshRadarAndMapTab() }
+            }, lp)
+        }
+    }
+    if (mapFollowMe && isMapLayerMode && z.hasGps) osmMap?.controller?.animateTo(GeoPoint(z.myLat, z.myLon))
+    val visiblePins = z.pins.filter { p ->
+        val distOk = pinDistFilterMeters <= 0f || !z.hasGps || z.distanceMeters(z.myLat, z.myLon, p.lat, p.lon) <= pinDistFilterMeters
+        val grpOk = when (pinGroupFilterMode) {
+            "MINE" -> p.authorPubHex.equals(myPub, true) || p.authorCall.equals(z.myCallsign, true)
+            "FAC" -> (if (p.authorPubHex.equals(myPub, true)) z.myFactionId else (z.contacts[p.authorPubHex.lowercase(Locale.US)]?.factionId ?: -1)) == z.myFactionId
+            "STAFF" -> p.isOfficial || n?.isAdminPubKey(p.authorPubHex) == true
+            else -> true
+        }
+        distOk && grpOk
+    }
     val blips = mutableListOf<ZoneRadarView.RadarBlip>()
     for (c in z.contacts.values) {
         if (c.lat != null && c.lon != null) {
-            val f = Faction.fromId(c.factionId)
-            blips.add(ZoneRadarView.RadarBlip(c.pubHex, c.callsign, c.lat!!, c.lon!!, f.colorHex, false, "${f.title} • ${c.rankTitle()} • ${StalkerStatus.fromId(c.statusId).label}"))
+            val distOk = pinDistFilterMeters <= 0f || !z.hasGps || z.distanceMeters(z.myLat, z.myLon, c.lat!!, c.lon!!) <= pinDistFilterMeters
+            val grpOk = when (pinGroupFilterMode) { "MINE" -> false; "FAC" -> c.factionId == z.myFactionId; "STAFF" -> n?.isAdminPubKey(c.pubHex) == true; else -> true }
+            if (distOk && grpOk) {
+                val f = Faction.fromId(c.factionId)
+                blips.add(ZoneRadarView.RadarBlip(c.pubHex, c.callsign, c.lat!!, c.lon!!, f.colorHex, false, "\${f.title} • \${c.rankTitle()} • \${StalkerStatus.fromId(c.statusId).label}"))
+            }
         }
     }
-    for (p in z.pins) {
+    for (p in visiblePins) {
         blips.add(ZoneRadarView.RadarBlip(p.id, "${p.type.icon}${p.title}", p.lat, p.lon, p.type.colorHex, true, "${p.type.title} (от ${p.authorCall})\n${p.description}"))
     }
     radarView.updateData(if (z.hasGps) z.myLat else null, if (z.hasGps) z.myLon else null, blips)
@@ -512,7 +579,7 @@ internal fun MainActivity.refreshRadarAndMapTab() {
     }
     osmMap?.let { map ->
         map.overlays.clear()
-        for (p in z.pins) {
+        for (p in visiblePins) {
             val baseColor = Color.parseColor(p.type.colorHex)
             val circle = Polygon(map).apply {
                 points = Polygon.pointsAsCircle(GeoPoint(p.lat, p.lon), p.radiusM.toDouble())
@@ -530,7 +597,7 @@ internal fun MainActivity.refreshRadarAndMapTab() {
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             })
         }
-        for (p in z.pins) {
+        for (p in visiblePins) {
             val blip = blips.firstOrNull { it.isPin && it.id == p.id }
             map.overlays.add(Marker(map).apply {
                 position = GeoPoint(p.lat, p.lon)

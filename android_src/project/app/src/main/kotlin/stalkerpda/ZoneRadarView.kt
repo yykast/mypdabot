@@ -106,6 +106,20 @@ class ZoneRadarView(context: Context) : View(context), SensorEventListener {
         return if (m < 1000f) "${m.toInt()} м" else "${(m / 1000f).toInt()} км"
     }
 
+    fun zoomIn(): String {
+        if (rangeIdx > 0) rangeIdx--
+        invalidate()
+        val m = maxRangeMeters
+        return if (m < 1000f) "${m.toInt()} м" else "${(m / 1000f).toInt()} км"
+    }
+
+    fun zoomOut(): String {
+        if (rangeIdx < rangeSteps.lastIndex) rangeIdx++
+        invalidate()
+        val m = maxRangeMeters
+        return if (m < 1000f) "${m.toInt()} м" else "${(m / 1000f).toInt()} км"
+    }
+
     fun toggleCompass(): Boolean {
         rotateWithCompass = !rotateWithCompass
         if (!rotateWithCompass) headingDeg = 0f
