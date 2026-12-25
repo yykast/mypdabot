@@ -1,6 +1,6 @@
 (() => {
     const CFG_KEY = 'zpda_radio_cfg_v1';
-  let cfg = { scheme: 0, autoPlay: true, dmOnlySound: false, pttMode: "hold", rmMuteSound: {}, rmMuteVoice: {} };
+  let cfg = { scheme: 0, autoPlay: true, dmOnlySound: false, pttMode: "tap", rmMuteSound: {}, rmMuteVoice: {} };
   try {
     const saved = JSON.parse(localStorage.getItem(CFG_KEY) || 'null');
     if (saved && typeof saved === 'object') cfg = { ...cfg, ...saved };
@@ -232,7 +232,17 @@
       }
       try {
         const b64 = await blobToBase64(blob);
-        if (b64 && typeof state.onDone === 'function') state.onDone(b64, sec);
+        if (!b64) return;
+        if (cfg.pttMode === "tap") {
+          pendingVoice = { b64, sec, onSend: state.onDone };
+          const inp = document.getElementById("cInp");
+          if (inp) { inp.value = ""; inp.placeholder = `✅ ГОТОВО (${sec} сек) — жми ➤ или ✕`; }
+          const el = document.getElementById("bMic");
+          if (el) { el.style.borderColor = "#ff5252"; el.style.color = "#ff5252"; el.innerHTML = "<span>✕</span>"; }
+          playAck();
+        } else if (typeof state.onDone === "function") {
+          state.onDone(b64, sec);
+        }
       } catch (_) {}
     };
 
@@ -385,16 +395,43 @@
     saveCfg();
   }
   let tapBusy = false;
+  let pendingVoice = null;
+  function clearPendingVoice() {
+    pendingVoice = null;
+    const inp = document.getElementById("cInp");
+    if (inp) inp.placeholder = "Передача в эфир...";
+    const el = document.getElementById("bMic");
+    if (el) { el.style.background = ""; el.style.borderColor = "#7fb069"; el.style.color = "#7fb069"; el.innerHTML = "<span>🎙</span>"; }
+  }
+  function flushPendingVoice() {
+    if (!pendingVoice) return false;
+    const pv = pendingVoice;
+    clearPendingVoice();
+    if (typeof pv.onSend === "function") pv.onSend(pv.b64, pv.sec);
+    return true;
+  }
   function bindMicButton(bmic, onSend) {
     if (!bmic) return;
     Object.assign(bmic.style, { userSelect: "none", webkitUserSelect: "none", webkitTouchCallout: "none", touchAction: "none" });
     bmic.oncontextmenu = bmic.onselectstart = e => { e.preventDefault(); e.stopPropagation(); return false; };
+    if (pendingVoice) {
+      bmic.style.borderColor = "#ff5252"; bmic.style.color = "#ff5252"; bmic.innerHTML = "<span>✕</span>";
+      const inp = document.getElementById("cInp");
+      if (inp) inp.placeholder = `✅ ГОТОВО (${pendingVoice.sec} сек) — жми ➤ или ✕`;
+    }
     bmic.onpointerdown = async e => {
       e.preventDefault(); e.stopPropagation();
+      const inp = document.getElementById("cInp");
+      if (inp && document.activeElement === inp) inp.blur();
       if (cfg.pttMode === "tap") {
         if (tapBusy) return;
         tapBusy = true;
         setTimeout(() => { tapBusy = false; }, 350);
+        if (pendingVoice) {
+          navigator.vibrate?.(20);
+          clearPendingVoice();
+          return;
+        }
         if (recState && !recState.stopped) {
           navigator.vibrate?.(25);
           handleMicUp(bmic);
@@ -416,8 +453,8 @@
       }
     };
   }
-  const isRecording = () => !!(recState && !recState.stopped);
-  window.ZPDA_RADIO = { isRecording, getRoomPrefs, toggleRoomPref, bindMicButton,
+  const isRecording = () => !!(recState && !recState.stopped) || !!pendingVoice;
+  window.ZPDA_RADIO = { isRecording, flushPendingVoice, clearPendingVoice, getRoomPrefs, toggleRoomPref, bindMicButton,
     isMicReady,
     requestMic,
     handleMicDown,
