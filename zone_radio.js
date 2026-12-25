@@ -384,18 +384,36 @@
     else { cfg.rmMuteVoice = cfg.rmMuteVoice || {}; cfg.rmMuteVoice[k] = !cfg.rmMuteVoice[k]; }
     saveCfg();
   }
+  let tapBusy = false;
   function bindMicButton(bmic, onSend) {
     if (!bmic) return;
     Object.assign(bmic.style, { userSelect: "none", webkitUserSelect: "none", webkitTouchCallout: "none", touchAction: "none" });
     bmic.oncontextmenu = bmic.onselectstart = e => { e.preventDefault(); e.stopPropagation(); return false; };
-    bmic.onpointerdown = e => {
+    bmic.onpointerdown = async e => {
       e.preventDefault(); e.stopPropagation();
-      if (cfg.pttMode === "tap" && recState && !recState.stopped) { navigator.vibrate?.(25); handleMicUp(bmic); }
-      else { try { bmic.setPointerCapture(e.pointerId); } catch (_) {} navigator.vibrate?.(45); handleMicDown(bmic, onSend); }
+      if (cfg.pttMode === "tap") {
+        if (tapBusy) return;
+        tapBusy = true;
+        setTimeout(() => { tapBusy = false; }, 350);
+        if (recState && !recState.stopped) {
+          navigator.vibrate?.(25);
+          handleMicUp(bmic);
+        } else {
+          navigator.vibrate?.(45);
+          await handleMicDown(bmic, onSend);
+        }
+      } else {
+        try { bmic.setPointerCapture(e.pointerId); } catch (_) {}
+        navigator.vibrate?.(45);
+        handleMicDown(bmic, onSend);
+      }
     };
     bmic.onpointerup = bmic.onpointercancel = e => {
-      e?.preventDefault();
-      if (cfg.pttMode === "hold" && recState && !recState.stopped) { navigator.vibrate?.(25); handleMicUp(bmic); }
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      if (cfg.pttMode === "hold" && recState && !recState.stopped) {
+        navigator.vibrate?.(25);
+        handleMicUp(bmic);
+      }
     };
   }
   window.ZPDA_RADIO = { getRoomPrefs, toggleRoomPref, bindMicButton,
