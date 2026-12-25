@@ -1,8 +1,8 @@
 (async () => {
-  const linkify = s => esc(s).replace(/(https?:\/\/[^\s<]+)/g, "<a href='$1' target='_blank' rel='noopener' style='color:#7FB069;text-decoration:underline;word-break:break-all'>$1</a>");
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
+  const linkify = s => esc(s).replace(/(https?:\/\/[^\s<]+)/g, "<a href='$1' target='_blank' rel='noopener' style='color:#7FB069;text-decoration:underline;word-break:break-all'>$1</a>");
 
   const stEl = document.createElement('style');
   stEl.textContent = `
