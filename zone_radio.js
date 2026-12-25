@@ -1,6 +1,6 @@
 (() => {
     const CFG_KEY = 'zpda_radio_cfg_v1';
-  let cfg = { scheme: 0, autoPlay: true, dmOnlySound: false };
+  let cfg = { scheme: 0, autoPlay: true, dmOnlySound: false, pttMode: "hold", rmMuteSound: {}, rmMuteVoice: {} };
   try {
     const saved = JSON.parse(localStorage.getItem(CFG_KEY) || 'null');
     if (saved && typeof saved === 'object') cfg = { ...cfg, ...saved };
@@ -60,8 +60,9 @@
 
   const playOut = () => playBurst([[1250, 40]], 18, 0.15, 0.55);
   const playAck = () => playBurst([[1660, 45], [0, 20], [2217, 75]], 14, 0.2, 0.65);
-  const playInPub = () => {
+  const playInPub = (rm) => {
     if (cfg.importantOnly) return;
+    if (cfg.rmMuteSound?.[String(rm || "ZONE-PUBLIC").toUpperCase()]) return;
     playBurst([[1480, 50], [0, 25], [1975.5, 95]], 12, 0.22, 0.85);
   };
   const playInDm = () => {
@@ -260,9 +261,9 @@
     return 'audio/mp4';
   }
 
-  function playVoice(b64, isAuto = false) {
+  function playVoice(b64, isAuto = false, rm = "ZONE-PUBLIC") {
     if (!b64) return;
-    if (isAuto && (!cfg.autoPlay || cfg.scheme === 2)) return;
+    if (isAuto && (!cfg.autoPlay || cfg.scheme === 2 || cfg.rmMuteVoice?.[String(rm || "ZONE-PUBLIC").toUpperCase()])) return;
     try {
       if (curAudio) { curAudio.pause(); curAudio = null; }
       const clean = b64.replace(/\s+/g, '');
@@ -350,6 +351,13 @@
     };
     bCls.onclick = () => ov.remove();
     row.append(bSave, bCls);
+    const bPtt = document.createElement("div");
+    bPtt.className = "p-btn";
+    bPtt.style.cssText = "display:flex;justify-content:center;padding:6px 8px;font-size:11px;margin-bottom:8px;border-color:#7fb069;color:#7fb069";
+    const updP = () => { bPtt.innerHTML = `<span>${cfg.pttMode === "tap" ? "🎙 РАЦИЯ: НАЖАЛ / НАЖАЛ (КЛИК)" : "🎙 РАЦИЯ: УДЕРЖАНИЕ (PTT)"}</span>`; };
+    updP();
+    bPtt.onclick = () => { cfg.pttMode = cfg.pttMode === "tap" ? "hold" : "tap"; saveCfg(); updP(); navigator.vibrate?.(30); };
+    card.append(tit, sel, lbl, lbl2, bPtt);
     if (/Android/i.test(navigator.userAgent)) {
       const bApk = document.createElement('a');
       bApk.href = 'https://github.' + 'com/yykast/mypdabot/releases/latest/download/stalker-pda.apk';
@@ -358,15 +366,39 @@
       bApk.className = 'p-btn p-grn';
       bApk.style.cssText = 'display:flex;justify-content:center;padding:5px 8px;font-size:11px;margin-bottom:8px;text-decoration:none';
       bApk.innerHTML = '<span>📲 СКАЧАТЬ APK (ANDROID)</span>';
-      card.append(tit, sel, lbl, lbl2, bApk, row);
+      card.append(bApk, row);
     } else {
-      card.append(tit, sel, lbl, lbl2, row);
+      card.append(row);
     }
     ov.appendChild(card);
     document.body.appendChild(ov);
   }
 
-  window.ZPDA_RADIO = {
+  function getRoomPrefs(rm) {
+    const k = String(rm || "ZONE-PUBLIC").toUpperCase();
+    return { sound: !cfg.rmMuteSound?.[k], voice: !cfg.rmMuteVoice?.[k] };
+  }
+  function toggleRoomPref(rm, kind) {
+    const k = String(rm || "ZONE-PUBLIC").toUpperCase();
+    if (kind === "sound") { cfg.rmMuteSound = cfg.rmMuteSound || {}; cfg.rmMuteSound[k] = !cfg.rmMuteSound[k]; }
+    else { cfg.rmMuteVoice = cfg.rmMuteVoice || {}; cfg.rmMuteVoice[k] = !cfg.rmMuteVoice[k]; }
+    saveCfg();
+  }
+  function bindMicButton(bmic, onSend) {
+    if (!bmic) return;
+    Object.assign(bmic.style, { userSelect: "none", webkitUserSelect: "none", webkitTouchCallout: "none", touchAction: "none" });
+    bmic.oncontextmenu = bmic.onselectstart = e => { e.preventDefault(); e.stopPropagation(); return false; };
+    bmic.onpointerdown = e => {
+      e.preventDefault(); e.stopPropagation();
+      if (cfg.pttMode === "tap" && recState && !recState.stopped) { navigator.vibrate?.(25); handleMicUp(bmic); }
+      else { try { bmic.setPointerCapture(e.pointerId); } catch (_) {} navigator.vibrate?.(45); handleMicDown(bmic, onSend); }
+    };
+    bmic.onpointerup = bmic.onpointercancel = e => {
+      e?.preventDefault();
+      if (cfg.pttMode === "hold" && recState && !recState.stopped) { navigator.vibrate?.(25); handleMicUp(bmic); }
+    };
+  }
+  window.ZPDA_RADIO = { getRoomPrefs, toggleRoomPref, bindMicButton,
     isMicReady,
     requestMic,
     handleMicDown,
@@ -383,71 +415,4 @@
     playHack,
     playEmission
   };
-})();
-
-  
-
-
-window.getPttMode = function() {
-  return localStorage.getItem("pda_ptt_mode") || "hold";
-};
-window.togglePttMode = function() {
-  const next = window.getPttMode() === "hold" ? "tap" : "hold";
-  localStorage.setItem("pda_ptt_mode", next);
-  const btn = document.getElementById("btnPttMode");
-  if (btn) btn.textContent = next === "tap" ? "🎙 РАЦИЯ: НАЖАЛ / НАЖАЛ (КЛИК)" : "🎙 РАЦИЯ: УДЕРЖАНИЕ (PTT)";
-  if (navigator.vibrate) navigator.vibrate(30);
-};
-window.cancelVoiceRec = function() {
-  if (!recState) return;
-  recState.cancelled = true;
-  handleMicUp();
-};
-(function bindPttEnhancements() {
-  const apply = () => {
-    const b = document.getElementById("bMic");
-    if (!b || b.dataset.pttBound) return;
-    b.dataset.pttBound = "1";
-    b.style.userSelect = "none";
-    b.style.webkitUserSelect = "none";
-    b.style.webkitTouchCallout = "none";
-    b.style.touchAction = "none";
-    b.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); }, { passive: false });
-    b.addEventListener("selectstart", e => { e.preventDefault(); }, { passive: false });
-    b.onmousedown = null;
-    b.onmouseup = null;
-    b.ontouchstart = null;
-    b.ontouchend = null;
-    b.ontouchcancel = null;
-    b.onclick = null;
-    const onPress = (e) => {
-      if (e) { e.preventDefault(); e.stopPropagation(); }
-      const mode = window.getPttMode();
-      if (mode === "tap") {
-        if (recState && !recState.stopped) {
-          if (navigator.vibrate) navigator.vibrate(25);
-          handleMicUp(b);
-        } else {
-          if (navigator.vibrate) navigator.vibrate(45);
-          if (typeof handleMicDown === "function") handleMicDown(b, window.onVoiceReady);
-        }
-      } else {
-        if (navigator.vibrate) navigator.vibrate(45);
-        if (typeof handleMicDown === "function") handleMicDown(b, window.onVoiceReady);
-      }
-    };
-    const onRelease = (e) => {
-      if (e) { e.preventDefault(); e.stopPropagation(); }
-      if (window.getPttMode() === "hold" && recState && !recState.stopped) {
-        if (navigator.vibrate) navigator.vibrate(25);
-        handleMicUp(b);
-      }
-    };
-    b.addEventListener("pointerdown", onPress, { passive: false });
-    b.addEventListener("pointerup", onRelease, { passive: false });
-    b.addEventListener("pointercancel", onRelease, { passive: false });
-  };
-  setInterval(apply, 600);
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", apply);
-  else apply();
 })();

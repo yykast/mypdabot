@@ -97,7 +97,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
   };
 
   let tab = 0, netSub = 0, room = PUB_ROOM, dmPeer = 'ALL', dmTitle = '', wikiCat = 'ВСЕ';
-  let myLat = 55.0120, myLon = 36.4650, hasGps = false, mapLat = 55.0120, mapLon = 36.4650, mapZoom = 14;
+  let myLat = 55.0120, myLon = 36.4650, hasGps = false, mapLat = 55.0120, mapLon = 36.4650, mapZoom = 14, mapFollow = false, pinDistMax = 0, pinGrpFilter = "ALL";
   let activeHack = null, connGen = 0, geigerTmr = null, lastGeigerMs = 0;
   const sockets = {}, seen = new Set(JSON.parse(localStorage.getItem('zpda_seen') || '[]')), tiles = new Map(), hits = [];
 
@@ -284,10 +284,10 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
           vb: tp === 'VOICE' ? (p.ex || '') : '', vs: tp === 'VOICE' ? (amt || 2) : 0,
           out: fromMe, lat: p.lat, lon: p.lon
         });
-        if (tp === 'VOICE' && window.ZPDA_RADIO) ZPDA_RADIO.playVoice(p.ex || '', true);
+        if (tp === 'VOICE' && window.ZPDA_RADIO) ZPDA_RADIO.playVoice(p.ex || '', true, (p.rm || PUB_ROOM).toUpperCase());
         else if (!fromMe) {
           if (isDmPkt) window.ZPDA_RADIO?.playInDm?.();
-          else window.ZPDA_RADIO?.playInPub?.();
+          else window.ZPDA_RADIO?.playInPub?.((p.rm || PUB_ROOM).toUpperCase());
         }
       }
     } else if (tp === 'ACK' && toMe && p.ex) {
@@ -583,6 +583,19 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
     document.querySelectorAll('#nav .p-btn').forEach(b => b.onclick = () => { tab = +b.dataset.t; render(); });
   }
 
+  function getFilteredPins() {
+    const myPk = getPub().toLowerCase();
+    return S.pins.filter(p => {
+      if (pinDistMax > 0 && hasGps && distM(myLat, myLon, p.lat, p.lon) > pinDistMax) return false;
+      if (pinGrpFilter === "MINE") return (p.apk || "").toLowerCase() === myPk;
+      if (pinGrpFilter === "FAC") {
+        const peer = S.peers[(p.apk || "").toLowerCase()];
+        return ((p.apk || "").toLowerCase() === myPk ? S.fac : (peer ? peer.f : -1)) === S.fac;
+      }
+      if (pinGrpFilter === "STAFF") return isAdmin((p.apk || "").toLowerCase());
+      return true;
+    });
+  }
   function drawMap() {
     const cvs = document.getElementById('mCvs');
     if (!cvs) return;
@@ -615,7 +628,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
     ctx.restore();
     hits.length = 0;
 
-    S.pins.forEach(p => {
+    getFilteredPins().forEach(p => {
       const m = PIN_META[p.tp] || PIN_META.ANOMALY;
       const pt = toW(p.lat, p.lon), sx = pt.x - lw, sy = pt.y - tw;
       const mpp = 156543.03 * Math.cos(p.lat * Math.PI / 180) / Math.pow(2, mapZoom);
@@ -648,7 +661,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
       const d = hasGps ? ` (${Math.round(distM(myLat, myLon, p.lat, p.lon))} м)` : '';
       badge(p.lat, p.lon, FACTIONS[p.f]?.c || '#fff', '👤', `${p.c}${d}`, FACTIONS[p.f]?.t || '');
     });
-    S.pins.forEach(p => {
+    getFilteredPins().forEach(p => {
       const m = PIN_META[p.tp] || PIN_META.ANOMALY;
       const d = hasGps ? ` [${Math.round(distM(myLat, myLon, p.lat, p.lon))} м]` : '';
       badge(p.lat, p.lon, m.c, m.i, `${p.tt}${d}`, `${m.t} • радиус ${p.rad || 40} м • от ${p.a}${p.d ? '\n' + p.d : ''}`, p);
@@ -793,7 +806,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
         const d = hasGps ? ` [${Math.round(distM(myLat, myLon, p.lat, p.lon))} м]` : '';
         return `<div class="p-card" style="padding:6px 8px;margin-bottom:4px;color:${fc.c};font-size:11px;font-weight:bold;cursor:pointer" data-fly="${p.lat},${p.lon}">👤 ${esc(p.c)}${d}</div>`;
       }).join('');
-      const pinRows = S.pins.map(p => {
+      const pinRows = getFilteredPins().map(p => {
         const m = PIN_META[p.tp] || PIN_META.ANOMALY;
         const d = hasGps ? ` [${Math.round(distM(myLat, myLon, p.lat, p.lon))} м]` : '';
         return `<div class="p-card" style="padding:6px 8px;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;cursor:pointer" data-pid="${esc(p.id)}"><span style="color:${m.c};font-size:11px;font-weight:bold">${m.i} ${esc(p.tt)}${d}</span><span style="color:#86948e;font-size:10px">${esc(p.a)}</span></div>`;
@@ -805,14 +818,18 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
         <div style="position:relative;height:52%;min-height:190px;border:1px solid #3c4844;border-radius:5px;overflow:hidden">
           <canvas id="mCvs" style="width:100%;height:100%;display:block;touch-action:none"></canvas>
           <div style="position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:4px">
-            <div class="p-btn p-act" id="bMe"><span>◎ Я</span></div>
+            <div class="p-btn ${mapFollow ? 'p-grn' : 'p-act'}" id="bMe"><span>${mapFollow ? '◎ СЛЕЖУ' : '◎ Я'}</span></div>
             <div class="p-btn" id="zIn"><span>+</span></div>
             <div class="p-btn" id="zOut"><span>-</span></div>
           </div>
         </div>
-        <div style="display:flex;gap:6px;margin:6px 0">
+        <div style="display:flex;gap:6px;margin:5px 0">
           <div class="p-btn p-grn" style="flex:1" id="bGps"><span>📍 МАЯК В СЕТЬ</span></div>
           <div class="p-btn p-act" style="flex:1" id="bPin"><span>📌 МЕТКА НА КАРТУ</span></div>
+        </div>
+        <div style="display:flex;gap:4px;overflow-x:auto;margin-bottom:5px">
+          ${[[0,"🌐 ВСЕ"],[50000,"<50КМ"],[5000,"<5КМ"],[1000,"<1КМ"]].map(([d,l])=>`<div class="chip ${pinDistMax===d?'act':''}" data-pdist="${d}">${l}</div>`).join("")}
+          ${[["ALL","👥 ВСЕ"],["MINE","⭐ МОИ"],["FAC","🛡 ГРУППА"],["STAFF","👑 ШТАБ"]].map(([g,l])=>`<div class="chip ${pinGrpFilter===g?'act':''}" data-pgrp="${g}">${l}</div>`).join("")}
         </div>
         <div style="flex:1;overflow-y:auto">${listHtml}</div>
       </div>`;
@@ -838,7 +855,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
       cvs.onpointerdown = e => { if (pinchD0) return; drag = { x: e.clientX, y: e.clientY, la: mapLat, lo: mapLon }; moved = false; };
       cvs.onpointermove = e => {
         if (!drag || pinchD0) return;
-        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) moved = true;
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) { moved = true; if (mapFollow) { mapFollow = false; const bm = document.getElementById("bMe"); if (bm) { bm.className = "p-btn p-act"; bm.innerHTML = "<span>◎ Я</span>"; } } }
         const k = 360 / (Math.pow(2, mapZoom) * 256);
         mapLon = drag.lo - (e.clientX - drag.x) * k;
         mapLat = Math.max(-85, Math.min(85, drag.la + (e.clientY - drag.y) * k * Math.cos(drag.la * Math.PI / 180)));
@@ -863,7 +880,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
         const m = PIN_META[p.tp] || PIN_META.ANOMALY;
         showHitModal({ la: p.lat, lo: p.lon, lbl: `${m.i} ${p.tt}`, sub: `${m.t} • радиус ${p.rad || 40} м • от ${p.a}${p.d ? '\n' + p.d : ''}`, pin: p });
       });
-      document.getElementById('bMe').onclick = () => { if (!hasGps) { startGps(); return; } mapLat = myLat; mapLon = myLon; mapZoom = 16; drawMap(); };
+      scr.querySelectorAll("[data-pdist]").forEach(el => el.onclick = () => { pinDistMax = +el.dataset.pdist; render(); });
+      scr.querySelectorAll("[data-pgrp]").forEach(el => el.onclick = () => { pinGrpFilter = el.dataset.pgrp; render(); });
+      document.getElementById('bMe').onclick = () => { if (!hasGps) { startGps(); return; } mapFollow = !mapFollow; mapLat = myLat; mapLon = myLon; if (mapZoom < 15) mapZoom = 16; render(); };
       document.getElementById('zIn').onclick = () => { mapZoom = Math.min(18, mapZoom + 1); drawMap(); };
       document.getElementById('zOut').onclick = () => { mapZoom = Math.max(4, mapZoom - 1); drawMap(); };
       document.getElementById('bGps').onclick = async () => { if (!hasGps) { startGps(); return; } await sendPkt({ tp: 'GPS', m: 'Координаты маяка', lat: myLat, lon: myLon }); alert('📍 Координаты отправлены'); };
@@ -876,7 +895,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
       const offlineBar = netSub === 2 ? `<div style="display:flex;justify-content:flex-end;margin-bottom:5px"><div class="p-btn" id="bPruneOff"><span>🧹 ОФФЛАЙН (>1Ч)</span></div></div>` : '';
       const chBar = netSub === 0 ? `<div style="display:flex;gap:5px;overflow-x:auto;margin-bottom:5px"><div class="chip ${!isDm && room === PUB_ROOM ? 'act' : ''}" data-rm="${PUB_ROOM}">📡 ${PUB_ROOM}</div>${S.rooms.map(r => `<div class="chip ${!isDm && room === r.code ? 'act' : ''}" data-rm="${esc(r.code)}">🔒 ${esc(r.alias || r.code)}</div>`).join('')}<div class="chip" id="addRm">+ КАНАЛ</div></div>` : '';
       const dmBar = (netSub === 0 && isDm) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#1d2a24;border:1px solid #7fb069;padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:#7fb069;font-size:11px;font-weight:bold">🔒 ЛС: ${esc(dmTitle)}</span><div style="display:flex;gap:4px"><div class="p-btn p-act" id="bTx"><span>💸 RU</span></div><div class="p-btn" id="bClrDm"><span>🧹</span></div></div></div>` : '';
-      const chCfgBar = (netSub === 0 && !isDm && room !== PUB_ROOM) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#222018;border:1px solid #cfaf70;padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:#cfaf70;font-size:11px">🔒 ${esc(rmTitle)} [${esc(room)}]</span><div style="display:flex;gap:4px"><div class="p-btn p-grn" id="bInv"><span>➕ ПОЗВАТЬ</span></div><div class="p-btn" id="bChCfg"><span>⚙</span></div></div></div>` : '';
+      const rmP = window.ZPDA_RADIO?.getRoomPrefs ? ZPDA_RADIO.getRoomPrefs(room) : { sound: true, voice: true };
+      const chCfgBar = (netSub === 0 && !isDm) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#1a211e;border:1px solid ${room === PUB_ROOM ? '#3c4844' : '#cfaf70'};padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:${room === PUB_ROOM ? '#86948e' : '#cfaf70'};font-size:11px">${room === PUB_ROOM ? '📡 ОБЩИЙ ЭФИР' : `🔒 ${esc(rmTitle)}`}</span><div style="display:flex;gap:4px"><div class="p-btn ${rmP.sound ? 'p-grn' : ''}" id="bRmSnd"><span>${rmP.sound ? '🔊' : '🔇'}</span></div><div class="p-btn ${rmP.voice ? 'p-grn' : ''}" id="bRmVoc"><span>${rmP.voice ? '🎙 АВТО' : '🎙 ВЫКЛ'}</span></div>${room !== PUB_ROOM ? '<div class="p-btn p-grn" id="bInv"><span>➕</span></div><div class="p-btn" id="bChCfg"><span>⚙</span></div>' : ''}</div></div>` : '';
       const micOk = window.ZPDA_RADIO?.isMicReady();
       const micBtn = micOk ? `<div class="p-btn" id="bMic" style="border-color:#7fb069;color:#7fb069"><span>🎙</span></div>` : `<div class="p-btn p-act" id="bMicOn"><span>🎤 ВКЛ</span></div>`;
       const inBar = netSub === 0 ? `<div style="display:flex;gap:5px;padding-top:6px"><div class="p-btn p-grn" id="bChatGps"><span>📍</span></div><input id="cInp" class="p-inp" style="flex:1" placeholder="Передача в ${esc(isDm ? dmTitle : rmTitle)}...">${micBtn}<div class="p-btn p-act" id="bSnd"><span>➤</span></div></div>` : '';
@@ -904,7 +924,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
         const c = (prompt('Код закрытого канала:') || '').trim().toUpperCase().slice(0, 24);
         if (c && c !== PUB_ROOM && !S.rooms.some(x => x.code === c)) { S.rooms.push({ code: c, alias: c }); room = c; dmPeer = 'ALL'; save(); connect(); render(); }
       };
-      const binv = document.getElementById('bInv');
+      const bRs = document.getElementById('bRmSnd'); if (bRs) bRs.onclick = () => { ZPDA_RADIO?.toggleRoomPref?.(room, "sound"); render(); }; const bRv = document.getElementById('bRmVoc'); if (bRv) bRv.onclick = () => { ZPDA_RADIO?.toggleRoomPref?.(room, "voice"); render(); }; const binv = document.getElementById('bInv');
       if (binv) binv.onclick = async () => {
         const list = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== myPk);
         if (!list.length) { alert('Список контактов пуст'); return; }
@@ -955,11 +975,11 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
       const bMicOn = document.getElementById('bMicOn');
       if (bMicOn) bMicOn.onclick = async () => { try { await window.ZPDA_RADIO?.requestMic(); render(); } catch (_) { alert('Нет доступа к микрофону'); } };
       const bmic = document.getElementById('bMic');
-      if (bmic) {
+      if (bmic) { window.ZPDA_RADIO?.bindMicButton?.(bmic, async (b64, sec) => { const pkt = await sendPkt({ tp: 'VOICE', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, ex: b64, amt: sec }); if (!pkt) return; S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: isDm ? dmPeer : 'ALL', adm: myAdm, rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, vb: b64, vs: sec, out: true }); save(); render(); });
         bmic.style.touchAction = 'none';
         bmic.onpointerdown = e => {
           e.preventDefault(); try { bmic.setPointerCapture(e.pointerId); } catch (_) {}
-          if (window.ZPDA_RADIO) ZPDA_RADIO.handleMicDown(bmic, async (b64, sec) => {
+          if (false) ZPDA_RADIO.handleMicDown(bmic, async (b64, sec) => {
             const pkt = await sendPkt({ tp: 'VOICE', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, ex: b64, amt: sec });
             if (!pkt) return;
             S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: isDm ? dmPeer : 'ALL', adm: myAdm, rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, vb: b64, vs: sec, out: true });
@@ -1004,7 +1024,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
       const subBar = `<div style="display:flex;gap:5px;margin-bottom:5px">${['💬 ЧАТЫ', '📰 СВОДКА', '👥 КОНТАКТЫ'].map((t, i) => `<div class="p-btn ${netSub === i ? 'p-act' : ''}" style="flex:1" data-ns="${i}"><span>${t}</span></div>`).join('')}</div>`;
       const chBar = netSub === 0 ? `<div style="display:flex;gap:5px;overflow-x:auto;margin-bottom:5px"><div class="chip ${!isDm && room === PUB_ROOM ? 'act' : ''}" data-rm="${PUB_ROOM}">📡 ${PUB_ROOM}</div>${S.rooms.map(r => `<div class="chip ${!isDm && room === r.code ? 'act' : ''}" data-rm="${esc(r.code)}">🔒 ${esc(r.alias || r.code)}</div>`).join('')}<div class="chip" id="addRm">+ КАНАЛ</div>${dmChips}</div>` : '';
       const dmBar = (netSub === 0 && isDm) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#1d2a24;border:1px solid #7fb069;padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:#7fb069;font-size:11px;font-weight:bold">🔒 ЛС: ${esc(dmTitle)}</span><div style="display:flex;gap:4px"><div class="p-btn p-act" id="bTx"><span>💸 RU</span></div><div class="p-btn p-red" id="bHk"><span>⚡ ВЗЛОМ</span></div><div class="p-btn" id="bClrDm"><span>🧹</span></div></div></div>` : '';
-      const chCfgBar = (netSub === 0 && !isDm && room !== PUB_ROOM) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#222018;border:1px solid #cfaf70;padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:#cfaf70;font-size:11px">🔒 ${esc(rmTitle)} [${esc(room)}]</span><div style="display:flex;gap:4px"><div class="p-btn p-grn" id="bInv"><span>➕ ПОЗВАТЬ</span></div><div class="p-btn" id="bChCfg"><span>⚙</span></div></div></div>` : '';
+      const rmP = window.ZPDA_RADIO?.getRoomPrefs ? ZPDA_RADIO.getRoomPrefs(room) : { sound: true, voice: true };
+      const chCfgBar = (netSub === 0 && !isDm) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#1a211e;border:1px solid ${room === PUB_ROOM ? '#3c4844' : '#cfaf70'};padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:${room === PUB_ROOM ? '#86948e' : '#cfaf70'};font-size:11px">${room === PUB_ROOM ? '📡 ОБЩИЙ ЭФИР' : `🔒 ${esc(rmTitle)}`}</span><div style="display:flex;gap:4px"><div class="p-btn ${rmP.sound ? 'p-grn' : ''}" id="bRmSnd"><span>${rmP.sound ? '🔊' : '🔇'}</span></div><div class="p-btn ${rmP.voice ? 'p-grn' : ''}" id="bRmVoc"><span>${rmP.voice ? '🎙 АВТО' : '🎙 ВЫКЛ'}</span></div>${room !== PUB_ROOM ? '<div class="p-btn p-grn" id="bInv"><span>➕</span></div><div class="p-btn" id="bChCfg"><span>⚙</span></div>' : ''}</div></div>` : '';
       const micOk = window.ZPDA_RADIO?.isMicReady();
       const micBtn = isDm ? '' : (micOk ? `<div class="p-btn" id="bMic" style="flex-shrink:0;border-color:#7fb069;color:#7fb069"><span>🎙</span></div>` : `<div class="p-btn p-act" id="bMicOn" style="flex-shrink:0"><span>🎤 ВКЛ</span></div>`);
       const inBar = netSub === 0 ? `<div style="display:flex;gap:5px;padding-top:6px"><div class="p-btn p-grn" id="bChatGps" style="flex-shrink:0"><span>📍</span></div><input id="cInp" class="p-inp" style="flex:1;min-width:0" placeholder="Передача в ${esc(isDm ? dmTitle : rmTitle)}...">${micBtn}<div class="p-btn p-act" id="bSnd" style="flex-shrink:0"><span>➤</span></div></div>` : '';
@@ -1041,7 +1062,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
         const c = (prompt('Код закрытого канала:') || '').trim().toUpperCase().slice(0, 24);
         if (c && c !== PUB_ROOM && !S.rooms.some(x => x.code === c)) { S.rooms.push({ code: c, alias: c }); room = c; dmPeer = 'ALL'; save(); connect(); render(); }
       };
-      const binv = document.getElementById('bInv');
+      const bRs = document.getElementById('bRmSnd'); if (bRs) bRs.onclick = () => { ZPDA_RADIO?.toggleRoomPref?.(room, "sound"); render(); }; const bRv = document.getElementById('bRmVoc'); if (bRv) bRv.onclick = () => { ZPDA_RADIO?.toggleRoomPref?.(room, "voice"); render(); }; const binv = document.getElementById('bInv');
       if (binv) binv.onclick = async () => {
         const list = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== myPk);
         if (!list.length) { alert('Список контактов пуст'); return; }
@@ -1092,11 +1113,11 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
       const bMicOn = document.getElementById('bMicOn');
       if (bMicOn) bMicOn.onclick = async () => { try { await window.ZPDA_RADIO?.requestMic(); render(); } catch (_) { alert('Нет доступа к микрофону'); } };
       const bmic = document.getElementById('bMic');
-      if (bmic) {
+      if (bmic) { window.ZPDA_RADIO?.bindMicButton?.(bmic, async (b64, sec) => { const pkt = await sendPkt({ tp: 'VOICE', to: isDm ? dmPeer.toUpperCase() : 'ALL', rm: isDm ? PUB_ROOM : room, ex: b64, amt: sec }); if (!pkt) return; S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: isDm ? dmPeer : 'ALL', adm: myAdm, rm: isDm ? PUB_ROOM : room, m: `🎙 Радиопередача (${sec} сек)`, vb: b64, vs: sec, out: true }); save(); render(); });
         bmic.style.touchAction = 'none';
         bmic.onpointerdown = e => {
           e.preventDefault(); try { bmic.setPointerCapture(e.pointerId); } catch (_) {}
-          if (window.ZPDA_RADIO) ZPDA_RADIO.handleMicDown(bmic, async (b64, sec) => {
+          if (false) ZPDA_RADIO.handleMicDown(bmic, async (b64, sec) => {
             const pkt = await sendPkt({ tp: 'VOICE', to: 'ALL', rm: room, ex: b64, amt: sec });
             if (!pkt) return;
             S.msgs.push({ id: pkt.id, ts: Date.now(), time: new Date().toTimeString().slice(0, 5), c: S.call, pk: myPk, f: S.fac, to: 'ALL', adm: myAdm, rm: room, m: `🎙 Радиопередача (${sec} сек)`, vb: b64, vs: sec, out: true });
@@ -1241,7 +1262,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
     if (!navigator.geolocation) return;
     const ok = pos => {
       myLat = pos.coords.latitude; myLon = pos.coords.longitude;
-      if (!hasGps) { mapLat = myLat; mapLon = myLon; hasGps = true; if (tab === 0) drawMap(); sendPing(); }
+      if (!hasGps) { mapLat = myLat; mapLon = myLon; hasGps = true; if (tab === 0) drawMap(); sendPing(); } else if (mapFollow) { mapLat = myLat; mapLon = myLon; if (tab === 0) drawMap(); }
       checkGeiger();
     };
     navigator.geolocation.getCurrentPosition(ok, () => {}, { enableHighAccuracy: true, maximumAge: 15000, timeout: 10000 });
