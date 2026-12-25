@@ -29,11 +29,11 @@
   <div id="app">
     <div id="hdr"></div>
     <div id="scr"></div>
-    <div id="nav" style="display:flex;background:#181e1c;border-top:1px solid #3c4844"></div>
+    <div id="nav" style="display:flex;flex-shrink:0;background:#181e1c;border-top:1px solid #3c4844;padding-bottom:env(safe-area-inset-bottom,0px);z-index:20"></div>
   </div>
   <script src="nostr.bundle.js"></script>
-  <script src="zone_radio.js?v=8"></script>
-  <script src="zone_app.js?v=8"></script>
+  <script src="zone_radio.js?v=23"></script>
+  <script src="zone_app.js?v=23"></script>
 
   <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');</script>
 </body>
