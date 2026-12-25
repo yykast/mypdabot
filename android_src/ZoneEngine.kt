@@ -1384,6 +1384,7 @@ class ZoneEngine(
             "VOICE" -> {
                 if (!isToMe && !isBroadcast) return
                 if (pkt.extra.isEmpty()) return
+                if (chatHistory.takeLast(15).any { it.voiceB64 == pkt.extra }) return
                 val cutMs = if (isToMe) (clearedDmBeforeMs[authorPub] ?: 0L) else (clearedRoomBeforeMs[pkt.room.uppercase(Locale.US)] ?: 0L)
                 if (pkt.timestampMs > 0L && pkt.timestampMs <= cutMs) return
                 val dur = pkt.amount.coerceIn(1, 15)

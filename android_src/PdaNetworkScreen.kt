@@ -114,7 +114,7 @@ internal fun MainActivity.buildNetworkPage(): LinearLayout {
         setTextColor(Color.parseColor("#FF5252")); background = pdaBox("#181E1C", "#FF5252", 4); setPadding(dp(9), dp(4), dp(9), dp(4))
         setOnClickListener {
             if (radio?.playingMsgId == "DRAFT_VOICE") radio?.stopPlayback()
-            pendingVoiceB64 = null; pendingVoiceSec = 0; draftBar.visibility = View.GONE; etChatInput.visibility = View.VISIBLE
+            pendingVoiceB64 = null; pendingVoiceSec = 0; draftBar.visibility = View.GONE; etChatInput.visibility = View.VISIBLE; btnPtt.visibility = View.VISIBLE; btnSend.visibility = View.VISIBLE
         }
     }
     val btnDraftSend = Button(this).apply {
@@ -123,7 +123,7 @@ internal fun MainActivity.buildNetworkPage(): LinearLayout {
         setOnClickListener {
             val b = pendingVoiceB64 ?: return@setOnClickListener; val sec = pendingVoiceSec
             if (radio?.playingMsgId == "DRAFT_VOICE") radio?.stopPlayback()
-            pendingVoiceB64 = null; pendingVoiceSec = 0; draftBar.visibility = View.GONE; etChatInput.visibility = View.VISIBLE
+            pendingVoiceB64 = null; pendingVoiceSec = 0; draftBar.visibility = View.GONE; etChatInput.visibility = View.VISIBLE; btnPtt.visibility = View.VISIBLE; btnSend.visibility = View.VISIBLE
             zone?.sendVoiceMessage(b, sec, chatPeerPubOrAll, activeChannelCode)
         }
     }
@@ -146,7 +146,7 @@ internal fun MainActivity.buildNetworkPage(): LinearLayout {
                         val roomTitle = nostr?.getChannelDisplayTitle(activeChannelCode) ?: activeChannelCode
                         etChatInput.hint = if (chatPeerPubOrAll == "ALL") "В канал ($roomTitle)..." else "Лично для $chatPeerTitle..."
                         val res = r.stopAndEncode()
-                        if (res != null) { pendingVoiceB64 = res.first; pendingVoiceSec = res.second; tvDraftLabel.text = "🎙 Готово: 0:0${res.second}"; btnDraftPlay.text = "▶"; etChatInput.visibility = View.GONE; draftBar.visibility = View.VISIBLE }
+                        if (res != null) { pendingVoiceB64 = res.first; pendingVoiceSec = res.second; tvDraftLabel.text = "🎙 Готово: 0:0${res.second}"; btnDraftPlay.text = "▶"; etChatInput.visibility = View.GONE; btnPtt.visibility = View.GONE; btnSend.visibility = View.GONE; draftBar.visibility = View.VISIBLE }
                         return@setOnTouchListener true
                     }
                     if (!r.hasMicPermission()) { Toast.makeText(this@buildNetworkPage, "Нет разрешения на микрофон", Toast.LENGTH_SHORT).show(); return@setOnTouchListener true }
