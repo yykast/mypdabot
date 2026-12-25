@@ -446,7 +446,7 @@
     }
     save();
     const tag = document.activeElement?.tagName;
-    if (tab === 1 && tag === 'INPUT') { renderChatOnly(); }
+    if (tab === 1 && (tag === 'INPUT' || window.ZPDA_RADIO?.isRecording?.())) { renderChatOnly(); }
     else if (tab !== 4 && tag !== 'INPUT' && tag !== 'SELECT') render();
     else renderHdr();
   }

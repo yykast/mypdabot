@@ -416,7 +416,8 @@
       }
     };
   }
-  window.ZPDA_RADIO = { getRoomPrefs, toggleRoomPref, bindMicButton,
+  const isRecording = () => !!(recState && !recState.stopped);
+  window.ZPDA_RADIO = { isRecording, getRoomPrefs, toggleRoomPref, bindMicButton,
     isMicReady,
     requestMic,
     handleMicDown,
