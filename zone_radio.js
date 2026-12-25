@@ -235,10 +235,7 @@
         if (!b64) return;
         if (cfg.pttMode === "tap") {
           pendingVoice = { b64, sec, onSend: state.onDone };
-          const inp = document.getElementById("cInp");
-          if (inp) { inp.value = ""; inp.placeholder = `✅ ГОТОВО (${sec} сек) — жми ➤ или ✕`; }
-          const el = document.getElementById("bMic");
-          if (el) { el.style.borderColor = "#ff5252"; el.style.color = "#ff5252"; el.innerHTML = "<span>✕</span>"; }
+          renderPendingDraft();
           playAck();
         } else if (typeof state.onDone === "function") {
           state.onDone(b64, sec);
@@ -396,12 +393,58 @@
   }
   let tapBusy = false;
   let pendingVoice = null;
-  function clearPendingVoice() {
-    pendingVoice = null;
+  let draftAudio = null;
+  function renderPendingDraft() {
     const inp = document.getElementById("cInp");
-    if (inp) inp.placeholder = "Передача в эфир...";
-    const el = document.getElementById("bMic");
-    if (el) { el.style.background = ""; el.style.borderColor = "#7fb069"; el.style.color = "#7fb069"; el.innerHTML = "<span>🎙</span>"; }
+    const bmic = document.getElementById("bMic");
+    const oldBox = document.getElementById("zpdaVoiceDraft");
+    if (oldBox) oldBox.remove();
+    if (!pendingVoice) {
+      if (inp) { inp.style.display = ""; inp.placeholder = "Передача в эфир..."; }
+      if (bmic) { bmic.style.display = ""; bmic.style.background = ""; bmic.style.borderColor = "#7fb069"; bmic.style.color = "#7fb069"; bmic.innerHTML = "<span>🎙</span>"; }
+      return;
+    }
+    if (inp) inp.style.display = "none";
+    if (bmic) bmic.style.display = "none";
+    const box = document.createElement("div");
+    box.id = "zpdaVoiceDraft";
+    box.style.cssText = "flex:1;display:flex;align-items:center;gap:8px;background:#13261c;border:1px solid #7fb069;border-radius:6px;padding:5px 8px;min-height:34px;user-select:none;-webkit-user-select:none";
+    const bPlay = document.createElement("div");
+    bPlay.className = "p-btn p-grn";
+    bPlay.style.cssText = "padding:3px 8px;font-size:11px;flex-shrink:0";
+    bPlay.innerHTML = "<span>▶</span>";
+    const bar = document.createElement("div");
+    bar.style.cssText = "flex:1;height:6px;background:#24382e;border-radius:3px;overflow:hidden;position:relative";
+    const fill = document.createElement("div");
+    fill.style.cssText = "width:100%;height:100%;background:#7fb069;transition:width .15s linear";
+    bar.appendChild(fill);
+    const lbl = document.createElement("span");
+    lbl.style.cssText = "color:#cfe8d6;font-size:11px;font-weight:bold;flex-shrink:0";
+    lbl.textContent = `🎙 0:0${pendingVoice.sec}`;
+    const bDel = document.createElement("div");
+    bDel.className = "p-btn";
+    bDel.style.cssText = "padding:3px 8px;font-size:11px;border-color:#ff5252;color:#ff5252;flex-shrink:0";
+    bDel.innerHTML = "<span>✕</span>";
+    bPlay.onclick = e => {
+      e.stopPropagation();
+      if (draftAudio) { draftAudio.pause(); draftAudio = null; bPlay.innerHTML = "<span>▶</span>"; fill.style.width = "100%"; return; }
+      const clean = pendingVoice.b64.replace(/\s+/g, "");
+      const au = new Audio(`data:${detectAudioMime(clean)};base64,${clean}`);
+      draftAudio = au;
+      bPlay.innerHTML = "<span>⏸</span>";
+      fill.style.width = "0%";
+      au.ontimeupdate = () => { if (au.duration) fill.style.width = `${Math.min(100, (au.currentTime / au.duration) * 100)}%`; };
+      au.onended = () => { if (draftAudio === au) draftAudio = null; bPlay.innerHTML = "<span>▶</span>"; fill.style.width = "100%"; };
+      au.play().catch(() => {});
+    };
+    bDel.onclick = e => { e.stopPropagation(); navigator.vibrate?.(20); clearPendingVoice(); };
+    box.append(bPlay, bar, lbl, bDel);
+    if (inp && inp.parentNode) inp.parentNode.insertBefore(box, inp);
+  }
+  function clearPendingVoice() {
+    if (draftAudio) { draftAudio.pause(); draftAudio = null; }
+    pendingVoice = null;
+    renderPendingDraft();
   }
   function flushPendingVoice() {
     if (!pendingVoice) return false;
@@ -414,11 +457,7 @@
     if (!bmic) return;
     Object.assign(bmic.style, { userSelect: "none", webkitUserSelect: "none", webkitTouchCallout: "none", touchAction: "none" });
     bmic.oncontextmenu = bmic.onselectstart = e => { e.preventDefault(); e.stopPropagation(); return false; };
-    if (pendingVoice) {
-      bmic.style.borderColor = "#ff5252"; bmic.style.color = "#ff5252"; bmic.innerHTML = "<span>✕</span>";
-      const inp = document.getElementById("cInp");
-      if (inp) inp.placeholder = `✅ ГОТОВО (${pendingVoice.sec} сек) — жми ➤ или ✕`;
-    }
+    if (pendingVoice) setTimeout(renderPendingDraft, 0);
     bmic.onpointerdown = async e => {
       e.preventDefault(); e.stopPropagation();
       const inp = document.getElementById("cInp");
