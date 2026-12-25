@@ -401,7 +401,7 @@
     if (oldBox) oldBox.remove();
     if (!pendingVoice) {
       if (inp) { inp.style.display = ""; inp.placeholder = "Передача в эфир..."; }
-      if (bmic) { bmic.style.display = ""; bmic.style.background = ""; bmic.style.borderColor = "#7fb069"; bmic.style.color = "#7fb069"; bmic.innerHTML = "<span>🎙</span>"; }
+      const bSendOld = document.getElementById("bSend"); if (bSendOld) bSendOld.style.display = ""; if (bmic) { bmic.style.display = ""; bmic.style.background = ""; bmic.style.borderColor = "#7fb069"; bmic.style.color = "#7fb069"; bmic.innerHTML = "<span>🎙</span>"; }
       return;
     }
     if (inp) inp.style.display = "none";
@@ -437,8 +437,15 @@
       au.onended = () => { if (draftAudio === au) draftAudio = null; bPlay.innerHTML = "<span>▶</span>"; fill.style.width = "100%"; };
       au.play().catch(() => {});
     };
-    bDel.onclick = e => { e.stopPropagation(); navigator.vibrate?.(20); clearPendingVoice(); };
-    box.append(bPlay, bar, lbl, bDel);
+    const bGo = document.createElement("div");
+    bGo.className = "p-btn p-grn";
+    bGo.style.cssText = "padding:4px 10px;font-size:12px;font-weight:bold;flex-shrink:0";
+    bGo.innerHTML = "<span>➤</span>";
+    bGo.onpointerdown = bGo.onclick = e => { e.preventDefault(); e.stopPropagation(); navigator.vibrate?.(35); flushPendingVoice(); };
+    bDel.onpointerdown = bDel.onclick = e => { e.preventDefault(); e.stopPropagation(); navigator.vibrate?.(20); clearPendingVoice(); };
+    box.append(bPlay, bar, lbl, bDel, bGo);
+    const bSendOld = document.getElementById("bSend");
+    if (bSendOld) bSendOld.style.display = "none";
     if (inp && inp.parentNode) inp.parentNode.insertBefore(box, inp);
   }
   function clearPendingVoice() {
