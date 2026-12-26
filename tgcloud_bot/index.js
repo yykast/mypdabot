@@ -60,7 +60,7 @@ function publishToRelays(signedEv) {
 
 function fetchRecentEvents(sinceSec) {
   const tag = roomTag(PUB_ROOM);
-  const sub = JSON.stringify(["REQ", "tg_sync", { kinds:, "#t": [tag], since: sinceSec, limit: 40 }]);
+  const sub = JSON.stringify(["REQ", "tg_sync", { kinds: [1], "#t": [tag], since: sinceSec, limit: 40 }]);
   return Promise.all(RELAYS.map(url => new Promise(resolve => {
     const found = []; let done = false;
     const finish = () => { if (!done) { done = true; resolve({ url, events: found, ok: true }); } };
