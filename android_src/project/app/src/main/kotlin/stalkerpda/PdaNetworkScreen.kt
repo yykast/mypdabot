@@ -73,7 +73,7 @@ internal fun MainActivity.buildNetworkPage(): LinearLayout {
         setPadding(dp(6), dp(4), dp(6), dp(4))
     }
     val btnGps = TextView(this).apply {
-        text = "📍"; visibility = if (nostr?.hasActiveGame() == true) android.view.View.VISIBLE else android.view.View.GONE; textSize = 18f; setPadding(dp(6), dp(4), dp(6), dp(4))
+        text = "📍"; tag = "BTN_GPS"; visibility = if (nostr?.hasActiveGame() == true && !activeChannelCode.equals(NostrZoneClient.PUBLIC_ROOM, true)) android.view.View.VISIBLE else android.view.View.GONE; textSize = 18f; setPadding(dp(6), dp(4), dp(6), dp(4))
         setOnClickListener { zone?.sendChatMessage("", chatPeerPubOrAll, attachGps = true, roomOverride = activeChannelCode) }
     }
     etChatInput = EditText(this).apply {
@@ -339,6 +339,8 @@ private var lastRenderedNetFingerprint: String = ""
 
 internal fun MainActivity.refreshNetworkTab() {
     val z = zone ?: return
+    val showGps = (nostr?.hasActiveGame() == true) && (chatPeerPubOrAll != "ALL" || !activeChannelCode.equals(NostrZoneClient.PUBLIC_ROOM, true))
+    pageViews.getOrNull(1)?.findViewWithTag<android.view.View>("BTN_GPS")?.visibility = if (showGps) android.view.View.VISIBLE else android.view.View.GONE
     val n = nostr
     val roomTitle = n?.getChannelDisplayTitle(activeChannelCode) ?: activeChannelCode
 
