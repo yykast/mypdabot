@@ -106,7 +106,8 @@ data class ZonePin(
     val authorCall: String = "",
     val authorPubHex: String = "",
     val isOfficial: Boolean = false,
-    val createdAtMs: Long = System.currentTimeMillis(),
+    val createdAtMs: Long = System.currentTimeMillis(,
+    val room: String = "GAME_MAIN"),
     val expiresAtMs: Long = 0L
 )
 
