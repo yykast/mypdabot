@@ -44,7 +44,7 @@ internal fun MainActivity.refreshProfileTab() {
         spStatCur.selectedItemPosition != z.myStatusId ||
         (etCur != null && etCur.text.toString().trim() != z.myCallsign)
     )
-    if (profileBodyBox.childCount > 0 && (
+    if (profileBodyBox.childCount > 0 && ((profileBodyBox.findFocus() is EditText) || 
         etCur?.isFocused == true ||
         spFacCur?.hasWindowFocus() == false ||
         spStatCur?.hasWindowFocus() == false ||
@@ -96,26 +96,51 @@ internal fun MainActivity.refreshProfileTab() {
             text = "🔒 ТАКТИЧЕСКИЙ КОНТУР (НЕ АКТИВЕН)"
             setTextColor(Color.parseColor("#CFAF70")); textSize = 11.5f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
         })
-        val etGk = EditText(this).apply { hint = "Код игры"; setTextColor(Color.parseColor("#DCE3DF")); typeface = Typeface.MONOSPACE }
+        val etGk = EditText(this).apply {
+            hint = "Код допуска игры (напр. КОРДОН)"
+            setTextColor(Color.parseColor("#DCE3DF"))
+            setHintTextColor(Color.parseColor("#86948E"))
+            typeface = Typeface.MONOSPACE
+        }
         cardGame.addView(etGk)
+        val durLabels = listOf("⏱ Длительность: 6 часов", "⏱ Длительность: 12 часов", "⏱ Длительность: 24 часа", "⏱ Длительность: 48 часов", "♾ Без таймера (до Стоп-игры)")
+        val durValues = listOf(21_600_000L, 43_200_000L, 86_400_000L, 172_800_000L, 0L)
+        val spDur = Spinner(this).apply {
+            adapter = ArrayAdapter(this@refreshProfileTab, android.R.layout.simple_spinner_dropdown_item, durLabels)
+            setSelection(1)
+        }
+        if (n.isLocalUserAdmin()) cardGame.addView(spDur, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36)).apply { bottomMargin = dp(6) })
         val gRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         gRow.addView(Button(this).apply {
             text = "🔑 ВОЙТИ"; textSize = 10f; minHeight = 0; minimumHeight = 0
             setTextColor(Color.parseColor("#101413")); background = pdaBox("#7FB069", "#7FB069", 4)
             setOnClickListener {
                 val k = etGk.text.toString().trim().uppercase(Locale.US).take(32)
-                if (k.length >= 3) { n.verifyAndJoinGame(k) { ok, msg -> runOnUiThread { Toast.makeText(this@refreshProfileTab, msg, Toast.LENGTH_SHORT).show(); if (ok) { activeChannelCode = "GAME_MAIN"; z.sendPresencePing(); refreshAllPdaUi() } } } }
+                if (k.length < 3) { Toast.makeText(this@refreshProfileTab, "Введите код игры (минимум 3 символа)", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                isEnabled = false; text = "⏳ ПРОВЕРКА..."
+                n.verifyAndJoinGame(k) { ok, msg ->
+                    runOnUiThread {
+                        isEnabled = true; text = "🔑 ВОЙТИ"
+                        Toast.makeText(this@refreshProfileTab, msg, Toast.LENGTH_SHORT).show()
+                        if (ok) { activeChannelCode = "GAME_MAIN"; z.sendPresencePing(); refreshProfileTab(); refreshAllPdaUi() }
+                    }
+                }
             }
-        }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = if (n.isLocalUserAdmin()) dp(4) else 0 })
+        }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = if (n.isLocalUserAdmin()) dp(4) else 0 })
         if (n.isLocalUserAdmin()) {
             gRow.addView(Button(this).apply {
                 text = "👑 СОЗДАТЬ"; textSize = 10f; minHeight = 0; minimumHeight = 0
                 setTextColor(Color.parseColor("#101413")); background = pdaBox("#CFAF70", "#CFAF70", 4)
                 setOnClickListener {
                     val k = etGk.text.toString().trim().uppercase(Locale.US).take(32).ifEmpty { "ZONE-${(1000..9999).random()}" }
-                    val exp = System.currentTimeMillis() + 43_200_000L; z.leaveGameCleanup(); n.enterGame(k, true, exp); n.publishPacket(ZonePacket(type = "GAME_OPEN", senderCall = z.myCallsign, room = "GAME_MAIN", text = "Игра $k открыта", extra = exp.toString())); activeChannelCode = "GAME_MAIN"; z.sendPresencePing(); refreshAllPdaUi()
+                    val dMs = durValues.getOrElse(spDur.selectedItemPosition) { 0L }
+                    val exp = if (dMs > 0L) System.currentTimeMillis() + dMs else 0L
+                    z.leaveGameCleanup(); n.enterGame(k, true, exp)
+                    n.publishPacket(ZonePacket(type = "GAME_OPEN", senderCall = z.myCallsign, room = "GAME_MAIN", text = "Игра $k открыта", extra = exp.toString()))
+                    activeChannelCode = "GAME_MAIN"; z.sendPresencePing(); refreshProfileTab(); refreshAllPdaUi()
+                    Toast.makeText(this@refreshProfileTab, "👑 Игра «$k» создана!", Toast.LENGTH_SHORT).show()
                 }
-            }, LinearLayout.LayoutParams(0, dp(32), 1f))
+            }, LinearLayout.LayoutParams(0, dp(34), 1f))
         }
         cardGame.addView(gRow)
     }
@@ -406,7 +431,7 @@ internal fun MainActivity.buildAdminPage(): LinearLayout {
 internal fun MainActivity.refreshAdminTab() {
     val z = zone ?: return; val n = nostr ?: return
     adminBodyBox.removeAllViews()
-    if (!n.isLocalUserAdmin()) return
+    if (!n.isLocalUserAdmin())) return
 
     adminBodyBox.addView(TextView(this).apply {
         text = "☢ ТЕРМИНАЛ УПРАВЛЕНИЯ ЗОНОЙ (АДМИН)"

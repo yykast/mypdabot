@@ -517,8 +517,6 @@ private fun MainActivity.makePinMarkerDrawable(icon: String, colorHex: String): 
 }
 
 internal fun MainActivity.renderGameGateOverlay(container: LinearLayout) {
-    val z = zone ?: return
-    val n = nostr ?: return
     container.removeAllViews()
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -531,57 +529,16 @@ internal fun MainActivity.renderGameGateOverlay(container: LinearLayout) {
         textSize = 13f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
     })
     card.addView(TextView(this).apply {
-        text = "Карта, GPS, метки, задачи и закрытые каналы изолированы. Введите Код допуска игры от организатора.\n\nОткрытое Радио Базы (ZONE-PUBLIC) и ВИКИ доступны без кода."
+        text = "Для доступа к карте, меткам, радару и задачам введите Код допуска игры в разделе ДОСЬЕ.\n\nОткрытое Радио Базы (ZONE-PUBLIC) и ВИКИ доступны без кода."
         setTextColor(Color.parseColor("#86948E"))
         textSize = 11f; typeface = Typeface.MONOSPACE; setPadding(0, dp(6), 0, dp(10))
     })
-    val etCode = EditText(this).apply {
-        hint = "Код допуска игры (напр. КОРДОН-26)"
-        setTextColor(Color.parseColor("#DCE3DF"))
-        setHintTextColor(Color.parseColor("#86948E"))
-        typeface = Typeface.MONOSPACE
-    }
-    card.addView(etCode)
-    val durLabels = listOf("⏱ Длительность: 6 часов", "⏱ Длительность: 12 часов", "⏱ Длительность: 24 часа", "⏱ Длительность: 48 часов", "♾ Без таймера (до Стоп-игры)")
-    val durValues = listOf(21_600_000L, 43_200_000L, 86_400_000L, 172_800_000L, 0L)
-    val spDur = Spinner(this).apply {
-        adapter = ArrayAdapter(this@renderGameGateOverlay, android.R.layout.simple_spinner_dropdown_item, durLabels)
-        setSelection(1)
-    }
-    if (n.isLocalUserAdmin()) card.addView(spDur, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(6) })
-
     card.addView(Button(this).apply {
-        text = "🔑 ВОЙТИ В ИГРУ ПО КОДУ"
+        text = "👤 ПЕРЕЙТИ В ДОСЬЕ ДЛЯ ВВОДА КОДА"
         textSize = 11f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
-        setTextColor(Color.parseColor("#101413")); background = pdaBox("#7FB069", "#7FB069", 4)
-        setOnClickListener {
-            isEnabled = false; text = "⏳ ПРОВЕРКА ПОДПИСИ..."
-            n.verifyAndJoinGame(etCode.text.toString()) { ok, msg ->
-                runOnUiThread {
-                    isEnabled = true; text = "🔑 ВОЙТИ В ИГРУ ПО КОДУ"
-                    Toast.makeText(this@renderGameGateOverlay, msg, Toast.LENGTH_SHORT).show()
-                    if (ok) { activeChannelCode = "GAME_MAIN"; z.sendPresencePing(); refreshAllPdaUi() }
-                }
-            }
-        }
-    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(8) })
-    if (n.isLocalUserAdmin()) {
-        card.addView(Button(this).apply {
-            text = "👑 СОЗДАТЬ НОВУЮ ИГРУ (ОРГАНИЗАТОР)"
-            textSize = 11f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.parseColor("#101413")); background = pdaBox("#CFAF70", "#CFAF70", 4)
-            setOnClickListener {
-                val k = etCode.text.toString().trim().uppercase(Locale.US).take(32).ifEmpty { "ZONE-${(1000..9999).random()}" }
-                val dMs = durValues.getOrElse(spDur.selectedItemPosition) { 0L }
-                val exp = if (dMs > 0L) System.currentTimeMillis() + dMs else 0L
-                z.leaveGameCleanup(); n.enterGame(k, asCreator = true, expiresAtMs = exp)
-                n.publishPacket(ZonePacket(type = "GAME_OPEN", senderCall = z.myCallsign, room = "GAME_MAIN", text = "Игра $k открыта", extra = exp.toString()))
-                activeChannelCode = "GAME_MAIN"; 
-                z.sendPresencePing(); refreshAllPdaUi()
-                Toast.makeText(this@renderGameGateOverlay, "👑 Игра «$k» создана! Открыт общий чат.", Toast.LENGTH_SHORT).show()
-            }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(6) })
-    }
+        setTextColor(Color.parseColor("#101413")); background = pdaBox("#CFAF70", "#CFAF70", 4)
+        setOnClickListener { selectTab(4) }
+    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
     container.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(24) })
 }
 
