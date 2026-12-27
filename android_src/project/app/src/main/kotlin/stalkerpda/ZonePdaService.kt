@@ -248,26 +248,23 @@ class ZonePdaService : Service() {
 
     private fun startForegroundCompat(notification: Notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            try { startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or
+            startForeground(
+                NOTIF_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            ) } catch (_: Throwable) { try { startForeground(NOTIF_ID, notification) } catch (_: Throwable) {} }
+            )
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try { startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) } catch (_: Throwable) { try { startForeground(NOTIF_ID, notification) } catch (_: Throwable) {} }
         } else {
-            try { startForeground(NOTIF_ID, notification)
+            startForeground(NOTIF_ID, notification)
         }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) } catch (_: Throwable) { try { startForeground(NOTIF_ID, notification)
-        }
-    }
-
-    override fun onBind(intent: Intent?): IBinder = binder
-
-    override fun onStartCommand(intent: Intent?) } catch (_: Throwable) {} }: Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
         try { localRelay.stop() } catch (_: Exception) { }
