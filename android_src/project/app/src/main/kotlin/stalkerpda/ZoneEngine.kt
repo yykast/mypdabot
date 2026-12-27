@@ -1286,6 +1286,7 @@ class ZoneEngine(
     private var lastSyncReqMs: Long = 0L
 
     fun sendPresencePing() {
+        if (nostr.hasActiveGame() && nostr.isGameAdmin()) { nostr.publishPacket(ZonePacket(type = "GAME_OPEN", senderCall = myCallsign, room = "GAME_MAIN", text = "Игра ${nostr.gameKey} открыта", extra = nostr.gameExpiresAtMs.toString())) }
         if (!nostr.hasActiveGame()) return
         val myRoomsCsv = nostr.privateChannels.joinToString(",") { it.code }
         dispatchPacket(

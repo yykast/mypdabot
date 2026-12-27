@@ -311,6 +311,7 @@
     return full;
   }
   const sendPing = () => {
+    if (hasGame() && isGameAdmin()) sendPkt({ tp: 'GAME_OPEN', rm: 'GAME_MAIN', m: `Игра ${S.gameKey} открыта`, ex: String(S.gameExp || 0) });
     if (!hasGame()) return;
     return sendPkt({ tp: 'PING', rm: 'GAME_MAIN', m: 'В эфире', ex: S.rooms.map(r => r.code).join(','), lat: hasGps ? myLat : undefined, lon: hasGps ? myLon : undefined });
   };

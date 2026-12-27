@@ -320,7 +320,7 @@ class NostrZoneClient(private val context: Context) {
         gameKey = clean
         gameOwnerPubHex = if (asCreator) pubKeyHex else ""
         gameExpiresAtMs = expiresAtMs
-        Thread { try { if (isEnabled) { disconnect(); connect() } } catch (_: Exception) {} }.start()
+        Thread { try { if (isEnabled) { disconnect(); connect(); if (asCreator) { Thread.sleep(1500L); publishPacket(ZonePacket(type = "GAME_OPEN", senderCall = "ШТАБ", room = "GAME_MAIN", text = "Игра $clean открыта", extra = expiresAtMs.toString())) } } } catch (_: Exception) {} }.start()
     }
 
     fun clearGameSession() {
