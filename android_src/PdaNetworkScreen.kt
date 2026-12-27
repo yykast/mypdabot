@@ -73,7 +73,7 @@ internal fun MainActivity.buildNetworkPage(): LinearLayout {
         setPadding(dp(6), dp(4), dp(6), dp(4))
     }
     val btnGps = TextView(this).apply {
-        text = "📍"; textSize = 18f; setPadding(dp(6), dp(4), dp(6), dp(4))
+        text = "📍"; visibility = if (nostr?.hasActiveGame() == true) android.view.View.VISIBLE else android.view.View.GONE; textSize = 18f; setPadding(dp(6), dp(4), dp(6), dp(4))
         setOnClickListener { zone?.sendChatMessage("", chatPeerPubOrAll, attachGps = true, roomOverride = activeChannelCode) }
     }
     etChatInput = EditText(this).apply {

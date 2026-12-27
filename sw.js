@@ -1,4 +1,4 @@
-const CACHE = 'zpda-v51-0';
+const CACHE = 'zpda-v51-1';
 const ASSETS = ['./', './index.html', './zone_app.js', './wiki.json', './manifest.json', './icon.png', './nostr.bundle.js', './zone_radio.js'];
 
 self.addEventListener('install', e => {
