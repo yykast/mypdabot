@@ -497,7 +497,7 @@ class NostrZoneClient(private val context: Context) {
         val createdAt = System.currentTimeMillis() / 1000L
         val tags = JSONArray().apply {
             put(JSONArray().put("t").put(roomTagHash(targetRoom)))
-            if (isPub && !isVoice && !isDm) {
+            if ((isPub || pkt.type == "GAME_OPEN" || pkt.type == "GAME_STOP") && !isVoice && !isDm) {
                 put(JSONArray().put("zpda").put(plain))
             }
         }
