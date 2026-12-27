@@ -20,7 +20,6 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
-import java.util.Locale
 
 internal fun MainActivity.buildProfileAndWalletPage(): LinearLayout {
     val root = LinearLayout(this).apply {

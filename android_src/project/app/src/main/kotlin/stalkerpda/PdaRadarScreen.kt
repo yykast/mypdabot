@@ -80,7 +80,7 @@ internal fun MainActivity.refreshAllPdaUi() {
     val n = nostr
     val p0 = pageViews.getOrNull(0) as? LinearLayout
     if (n?.hasActiveGame() != true) {
-        p0?.let { if (it.findViewWithTag<String>("GAME_GATE") == null) { it.tag = "GAME_GATE"; renderGameGateOverlay(it) } }
+        p0?.let { if (it.tag != "GAME_GATE") { it.tag = "GAME_GATE"; renderGameGateOverlay(it) } }
         return
     } else if (p0?.tag == "GAME_GATE") {
         p0.tag = null; p0.removeAllViews()
