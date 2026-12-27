@@ -180,6 +180,15 @@ private fun MainActivity.populateQuestBody(box: LinearLayout, q: ZoneQuest, z: Z
     if (btnRow.childCount > 0) box.addView(btnRow)
 }
 internal fun MainActivity.refreshQuestsTab() {
+    val p2 = pageViews.getOrNull(2) as? android.widget.LinearLayout
+    if (nostr?.hasActiveGame() != true) {
+        p2?.let { if (it.tag != "GAME_GATE") { it.tag = "GAME_GATE"; renderGameGateOverlay(it) } }
+        return
+    } else if (p2?.tag == "GAME_GATE") {
+        p2.tag = null; p2.removeAllViews()
+        val rebuilt = buildQuestsPage()
+        while (rebuilt.childCount > 0) { val ch = rebuilt.getChildAt(0); rebuilt.removeViewAt(0); p2.addView(ch) }
+    }
     val z = zone ?: return
     questsListBox.removeAllViews()
     questDetailBox?.removeAllViews()
