@@ -59,7 +59,7 @@
   const S = JSON.parse(localStorage.getItem('zpda_v2') || 'null') || {
     priv: '', call: 'СТАЛКЕР-TG', pass: '', hint: '', fac: 0, st: 0, ru: 0, wallets: {},
     rooms: [], msgs: [], news: [], pins: [], delPins: [], delQuests: [], quests: [], wiki: [], peers: {}, escrow: [], mods: [], bans: [],
-    robLog: [], cancelledTx: [], emit: null, stash: 0
+    robLog: [], cancelledTx: [], emit: null, stash: 0, gameKey: '', gameOwner: ''
   };
   S.wallets = S.wallets || {};
   S.delPins = Array.isArray(S.delPins) ? S.delPins : [];
@@ -68,6 +68,8 @@
   S.robLog = Array.isArray(S.robLog) ? S.robLog : [];
   S.cancelledTx = Array.isArray(S.cancelledTx) ? S.cancelledTx : [];
   if (S.emit === undefined) S.emit = null;
+  S.gameKey = typeof S.gameKey === 'string' ? S.gameKey : '';
+  S.gameOwner = typeof S.gameOwner === 'string' ? S.gameOwner : '';
   S.call = (typeof S.call === 'string' && S.call.trim()) ? S.call : 'СТАЛКЕР-TG';
   S.fac = Number(S.fac) || 0;
   S.st = Number(S.st) || 0;
@@ -75,6 +77,10 @@
   S.stash = Number(S.stash) || 0;
 
   const save = () => { S.msgs = S.msgs.slice(-150); S.delPins = S.delPins.slice(-300); localStorage.setItem('zpda_v2', JSON.stringify(S)); };
+  const urlKeyMatch = (location.hash || '').match(/key=([^&]+)/i);
+  if (urlKeyMatch) {
+    try { S.gameKey = decodeURIComponent(urlKeyMatch[1]).trim().toUpperCase().slice(0, 32); save(); history.replaceState(null, '', location.pathname + location.search); } catch (_) {}
+  }
   const isMaster = pk => MASTERS.includes((pk || '').toLowerCase());
   const isAdmin = pk => { const c = (pk || '').toLowerCase(); return !!c && (isMaster(c) || S.mods.includes(c)); };
   const isBanned = pk => { const c = (pk || '').toLowerCase(); return !!c && !isAdmin(c) && S.bans.includes(c); };
@@ -125,6 +131,23 @@
   };
   setInterval(flushOutbox, 5000);
 
+  const hasGame = () => !!(S.gameKey && S.gameKey.trim());
+  const isGameAdmin = () => {
+    const pk = getPub().toLowerCase();
+    return hasGame() && (isAdmin(pk) || (S.gameOwner && S.gameOwner.toLowerCase() === pk));
+  };
+  const gameRoomTag = async rm => {
+    const gk = (S.gameKey || '').trim().toUpperCase();
+    const salt = (rm === PUB_ROOM || !gk) ? `STALKER_PDA_ROOM:${rm}` : `STALKER_PDA_GAME:${gk}:${rm}`;
+    return 'zpda_' + (await sha(salt)).slice(0, 16);
+  };
+  const leaveGameCleanup = () => {
+    S.gameKey = ''; S.gameOwner = ''; S.emit = null;
+    S.pins = []; S.quests = []; S.peers = {}; S.rooms = [];
+    S.msgs = S.msgs.filter(m => m.to === 'ALL' && m.rm === PUB_ROOM);
+    room = PUB_ROOM; dmPeer = 'ALL'; mapFollow = false;
+    save(); renderEmit(); connect(); render();
+  };
   const roomTag = async rm => 'zpda_' + (await sha('STALKER_PDA_ROOM:' + rm)).slice(0, 16);
   const dmKey = async (pkA, pkB) => {
     const a = (pkA || '').toLowerCase(), b = (pkB || '').toLowerCase();
@@ -176,7 +199,8 @@
     if (!window.NostrTools || !/^[0-9a-f]{64}$/.test(priv)) { alert('⚠ Некорректный приватный ключ'); return null; }
     const pub = getPub();
     if (!pub) { alert('⚠ Не удалось получить публичный ключ'); return null; }
-    const rm = (pkt.rm || PUB_ROOM).toUpperCase();
+    const defaultRm = (hasGame() && !['MSG', 'VOICE'].includes(pkt.tp || 'MSG')) ? 'GAME_MAIN' : PUB_ROOM;
+    const rm = (pkt.rm || defaultRm).toUpperCase();
     const toUp = (pkt.to || 'ALL').toUpperCase();
     const isDm = toUp !== 'ALL' && /^[0-9A-F]{64}$/.test(toUp) && ['MSG','GPS','TX'].includes(pkt.tp || 'MSG');
     const full = {
@@ -192,7 +216,7 @@
       ? `[${full.c}] ${full.m}`
       : (full.tp === 'GPS' ? `[${full.c}] 📍 ${full.lat?.toFixed(5)}, ${full.lon?.toFixed(5)}` : '');
     const content = isDm ? await encDm(jsonStr, pub, toUp) : (isPub ? (readable || jsonStr) : jsonStr);
-    const tags = [['t', await roomTag(rm)]];
+    const tags = [['t', await gameRoomTag(rm)]];
     if (isPub && !isVoice && !isDm) tags.push(['zpda', jsonStr]);
     let ev = { kind: KIND, pubkey: pub, created_at: Math.floor(Date.now() / 1000), tags, content };
 
@@ -225,11 +249,10 @@
     if (!['PING', 'ACK', 'TX_ACK', 'SYNC_REQ'].includes(full.tp)) window.ZPDA_RADIO?.playOut?.();
     return full;
   }
-  const sendPing = () => sendPkt({
-    tp: 'PING', m: 'В эфире',
-    lat: hasGps ? myLat : undefined,
-    lon: hasGps ? myLon : undefined
-  });
+  const sendPing = () => {
+    if (!hasGame()) return;
+    return sendPkt({ tp: 'PING', rm: 'GAME_MAIN', m: 'В эфире', ex: S.rooms.map(r => r.code).join(','), lat: hasGps ? myLat : undefined, lon: hasGps ? myLon : undefined });
+  };
 
   async function onEvent(ev) {
     if (!ev || !ev.id || seen.has(ev.id)) return;
@@ -264,7 +287,8 @@
     if (pk !== myPk && !['TG_PING', 'TG_ACK'].includes(tp) && (p.c || '').toUpperCase() !== 'BRIDGE') {
       const callUp = (p.c || 'СТАЛКЕР').trim().toUpperCase();
       Object.keys(S.peers).forEach(k => { if (k !== pk && (S.peers[k]?.c || '').trim().toUpperCase() === callUp) delete S.peers[k]; });
-      S.peers[pk] = { ts: Date.now(), ...S.peers[pk], pk, c: p.c || 'СТАЛКЕР', f: p.f || 0, st: p.st || 0, seen: ts, lat: p.lat ?? S.peers[pk]?.lat, lon: p.lon ?? S.peers[pk]?.lon };
+      const pRooms = tp === 'PING' ? String(p.ex || '').split(',').map(x => x.trim().toUpperCase()).filter(Boolean) : (S.peers[pk]?.rooms || (p.rm && p.rm !== PUB_ROOM && p.rm !== 'GAME_MAIN' ? [p.rm.toUpperCase()] : []));
+      S.peers[pk] = { ts: Date.now(), ...S.peers[pk], pk, c: p.c || 'СТАЛКЕР', f: p.f || 0, st: p.st || 0, seen: ts, rooms: pRooms, lat: p.lat ?? S.peers[pk]?.lat, lon: p.lon ?? S.peers[pk]?.lon };
     }
     const time = new Date(ts).toTimeString().slice(0, 5);
     const toRaw = (p.to || 'ALL').trim();
@@ -321,14 +345,15 @@
         room = invCode; dmPeer = 'ALL'; save(); connect(); render();
       }
     } else if (tp === 'PIN') {
-      const [codeRaw, pid, expStr] = (p.ex || '').split('|');
+      const [codeRaw, pid, expStr, pinRmRaw] = (p.ex || '').split('|');
+      const pinRm = (pinRmRaw || 'GAME_MAIN').toUpperCase();
       const code = pinType(codeRaw);
       const rad = Number(p.rad ?? p.r) || 40;
       const exp = Number(expStr) || 0;
       const id = pid || p.id;
       if (exp > 0 && Date.now() >= exp) return;
       if (p.lat && p.lon && !S.delPins.includes(id) && !S.pins.some(x => x.id === id)) {
-        S.pins.unshift({ id, tp: code, tt: p.tt, d: p.m, lat: p.lat, lon: p.lon, rad, exp, a: p.c, apk: pk });
+        S.pins.unshift({ id, tp: code, tt: p.tt, d: p.m, lat: p.lat, lon: p.lon, rad, exp, rm: pinRm, a: p.c, apk: pk });
       }
     } else if (tp === 'PIN_DEL') {
       if (p.ex && !S.delPins.includes(p.ex)) S.delPins.push(p.ex);
@@ -435,6 +460,9 @@
       S.quests.filter(q => q.st === 0 || q.multi).slice(0, 15).forEach(q => {
         sendPkt({ tp: 'QUEST', to: target, tt: q.tt, m: q.d || '', lat: q.lat, lon: q.lon, amt: q.ru || 0, xp: q.xp || 100, ex: `${q.id}|${q.code || ''}|${q.multi ? '1' : '0'}|${q.exp || 0}` });
       });
+    } else if (tp === 'GAME_STOP' && hasGame()) {
+      alert('⏹ Организатор объявил СТОП-ИГРУ. Тактический контур закрыт.');
+      leaveGameCleanup(); return;
     } else if (tp === 'EMISSION') {
       const age = Date.now() - ts;
       if (age > 120000) return;
@@ -457,8 +485,11 @@
     const gen = ++connGen;
     Object.values(sockets).forEach(ws => { try { ws.onclose = ws.onerror = null; ws.close(); } catch (_) {} });
     const since = Math.floor(Date.now() / 1000) - 86400;
-    const tags = [await roomTag(PUB_ROOM)];
-    for (const r of S.rooms) tags.push(await roomTag(r.code));
+    const tags = [await gameRoomTag(PUB_ROOM)];
+    if (hasGame()) {
+      tags.push(await gameRoomTag('GAME_MAIN'));
+      for (const r of S.rooms) tags.push(await gameRoomTag(r.code));
+    }
     const sub = JSON.stringify(['REQ', 'zpda', { kinds: [KIND], '#t': tags, since, limit: 200 }]);
     RELAYS.forEach(url => {
       let tmr = null;
@@ -584,9 +615,24 @@
     document.querySelectorAll('#nav .p-btn').forEach(b => b.onclick = () => { tab = +b.dataset.t; render(); });
   }
 
+  const DETECT_RANGE_M = 100;
+  const isPeerVisible = p => {
+    if (!hasGame() || !p || p.c === 'BRIDGE' || p.pk === getPub().toLowerCase()) return false;
+    if (isGameAdmin() || isAdmin(p.pk)) return true;
+    const myRms = S.rooms.map(r => r.code.toUpperCase());
+    if ((p.rooms || []).some(rc => myRms.includes(rc))) return true;
+    return hasGps && p.lat != null && p.lon != null && distM(myLat, myLon, p.lat, p.lon) <= DETECT_RANGE_M;
+  };
+  const isPinVisible = p => {
+    if (!hasGame() || !p) return false;
+    if (!p.rm || p.rm === 'GAME_MAIN' || isGameAdmin()) return true;
+    return S.rooms.some(r => r.code.toUpperCase() === p.rm.toUpperCase());
+  };
   function getFilteredPins() {
     const myPk = getPub().toLowerCase();
     return S.pins.filter(p => {
+      if (!isPinVisible(p)) return false;
+      if (pinGrpFilter === 'SQUAD') return !!(p.rm && p.rm !== 'GAME_MAIN');
       if (pinDistMax > 0 && hasGps && distM(myLat, myLon, p.lat, p.lon) > pinDistMax) return false;
       if (pinGrpFilter === "MINE") return (p.apk || "").toLowerCase() === myPk;
       if (pinGrpFilter === "FAC") {
@@ -658,7 +704,7 @@
     };
 
     if (hasGps) badge(myLat, myLon, '#7FB069', '🧭', S.call, 'Ваша позиция');
-    Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== getPub().toLowerCase() && p.lat && p.lon && (Date.now() - (p.seen || 0) <= 1800000)).forEach(p => {
+    Object.values(S.peers).filter(p => isPeerVisible(p) && p.lat && p.lon && (Date.now() - (p.seen || 0) <= 1800000)).forEach(p => {
       const d = hasGps ? ` (${Math.round(distM(myLat, myLon, p.lat, p.lon))} м)` : '';
       badge(p.lat, p.lon, FACTIONS[p.f]?.c || '#fff', '👤', `${p.c}${d}`, FACTIONS[p.f]?.t || '');
     });
@@ -717,7 +763,7 @@
       <select id="mpType" class="p-inp" style="margin-bottom:6px">${types.map(([k, m]) => `<option value="${k}">${m.i} ${m.t}</option>`).join('')}</select>
       <label style="display:block;font-size:11px;margin:4px 0"><input type="radio" name="mpSrc" value="aim" checked> 🎯 По прицелу карты (${mapLat.toFixed(4)}, ${mapLon.toFixed(4)})</label>
       <label style="display:block;font-size:11px;margin:4px 0 6px"><input type="radio" name="mpSrc" value="gps" ${hasGps ? '' : 'disabled'}> 📍 По моим GPS (${myLat.toFixed(4)}, ${myLon.toFixed(4)})</label>
-      <input id="mpTit" class="p-inp" placeholder="Название точки" style="margin-bottom:6px">
+      <select id="mpScope" class="p-inp" style="margin-bottom:6px"><option value="GAME_MAIN">🌐 Общая метка (видят все в игре)</option>${S.rooms.map(r => `<option value="${esc(r.code)}" ${room === r.code ? 'selected' : ''}>🔒 Только отряд: ${esc(r.alias || r.code)}</option>`).join('')}</select><input id="mpTit" class="p-inp" placeholder="Название точки" style="margin-bottom:6px">
       <input id="mpDesc" class="p-inp" placeholder="Примечание" style="margin-bottom:6px">
       <div style="display:flex;gap:6px;margin-bottom:8px">
         <input id="mpRad" class="p-inp" type="number" value="40" placeholder="Радиус (м)" style="flex:1">
@@ -745,8 +791,9 @@
       const ttlMs = parseInt(selTtl.value || '86400000', 10);
       const exp = ttlMs > 0 ? Date.now() + ttlMs : 0;
       const pid = crypto.randomUUID().slice(0, 10);
-      const pkt = await sendPkt({ tp: 'PIN', tt, m: d, lat: la, lon: lo, rad, ex: `${wireCode}|${pid}|${exp}` });
-      if (pkt) { S.pins.unshift({ id: pid, tp: code, tt, d, lat: la, lon: lo, rad, exp, a: S.call, apk: getPub().toLowerCase() }); save(); }
+      const pinRm = (box.querySelector('#mpScope')?.value || 'GAME_MAIN').toUpperCase();
+      const pkt = await sendPkt({ tp: 'PIN', rm: 'GAME_MAIN', tt, m: d, lat: la, lon: lo, rad, ex: `${wireCode}|${pid}|${exp}|${pinRm}` });
+      if (pkt) { S.pins.unshift({ id: pid, tp: code, tt, d, lat: la, lon: lo, rad, exp, rm: pinRm, a: S.call, apk: getPub().toLowerCase() }); save(); }
       box.remove(); render();
     };
   }
@@ -801,8 +848,32 @@
   function render() {
     renderHdr(); renderNav();
     const scr = document.getElementById('scr'), myPk = getPub().toLowerCase(), myAdm = isAdmin(myPk);
+    if ((tab === 0 || tab === 2) && !hasGame()) {
+      const canCreate = isAdmin(myPk);
+      scr.innerHTML = `<div style="padding:12px;display:flex;flex-direction:column;justify-content:center;height:100%">
+        <div class="p-card" style="border-color:#cfaf70;padding:14px">
+          <div style="color:#cfaf70;font-weight:bold;font-size:13px;margin-bottom:6px">🔒 ТАКТИЧЕСКИЙ КОНТУР ЗАБЛОКИРОВАН</div>
+          <div style="font-size:11px;color:#86948e;margin-bottom:10px">Карта, GPS, метки, задачи и закрытые каналы изолированы. Введите Код допуска игры.<br><br>Открытое Радио Базы (<b>ZONE-PUBLIC</b>) и <b>ВИКИ</b> доступны без кода.</div>
+          <input id="gkInp" class="p-inp" placeholder="Код допуска игры (напр. КОРДОН-26)" style="margin-bottom:8px;text-transform:uppercase">
+          <div class="p-btn p-grn" id="gkJoin" style="margin-bottom:${canCreate ? '8px' : '0'}"><span>🔑 ВОЙТИ В ИГРУ ПО КОДУ</span></div>
+          ${canCreate ? '<div class="p-btn p-act" id="gkCreate"><span>👑 СОЗДАТЬ НОВУЮ ИГРУ (ОРГАНИЗАТОР)</span></div>' : ''}
+        </div>
+      </div>`;
+      document.getElementById('gkJoin').onclick = () => {
+        const k = (document.getElementById('gkInp').value || '').trim().toUpperCase().slice(0, 32);
+        if (k.length < 3) { alert('Введите код игры (минимум 3 символа)'); return; }
+        S.gameKey = k; S.gameOwner = ''; save(); connect(); sendPing(); render();
+      };
+      const bCr = document.getElementById('gkCreate');
+      if (bCr) bCr.onclick = () => {
+        const k = (document.getElementById('gkInp').value || '').trim().toUpperCase().slice(0, 32) || ('ZONE-' + Math.floor(1000 + Math.random() * 9000));
+        S.gameKey = k; S.gameOwner = myPk; save(); connect(); sendPing(); render();
+        alert(`👑 Игра «${k}» создана! Передайте код участникам.`);
+      };
+      return;
+    }
     if (tab === 0) {
-      const peerRows = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== myPk && p.lat && p.lon && (Date.now() - (p.seen || 0) <= 1800000)).map(p => {
+      const peerRows = Object.values(S.peers).filter(p => isPeerVisible(p) && p.lat && p.lon && (Date.now() - (p.seen || 0) <= 1800000)).map(p => {
         const fc = FACTIONS[p.f] || FACTIONS[0];
         const d = hasGps ? ` [${Math.round(distM(myLat, myLon, p.lat, p.lon))} м]` : '';
         return `<div class="p-card" style="padding:6px 8px;margin-bottom:4px;color:${fc.c};font-size:11px;font-weight:bold;cursor:pointer" data-fly="${p.lat},${p.lon}">👤 ${esc(p.c)}${d}</div>`;
@@ -830,7 +901,7 @@
         </div>
         <div style="display:flex;gap:4px;overflow-x:auto;margin-bottom:5px">
           ${[[0,"🌐 ВСЕ"],[50000,"<50КМ"],[5000,"<5КМ"],[1000,"<1КМ"]].map(([d,l])=>`<div class="chip ${pinDistMax===d?'act':''}" data-pdist="${d}">${l}</div>`).join("")}
-          ${[["ALL","👥 ВСЕ"],["MINE","⭐ МОИ"],["FAC","🛡 ГРУППА"],["STAFF","👑 ШТАБ"]].map(([g,l])=>`<div class="chip ${pinGrpFilter===g?'act':''}" data-pgrp="${g}">${l}</div>`).join("")}
+          ${[["ALL","👥 ВСЕ"],["MINE","⭐ МОИ"],["SQUAD","🔒 ОТРЯД"],["FAC","🛡 ФРАКЦИЯ"],["STAFF","👑 ШТАБ"]].map(([g,l])=>`<div class="chip ${pinGrpFilter===g?'act':''}" data-pgrp="${g}">${l}</div>`).join("")}
         </div>
         <div style="flex:1;overflow-y:auto">${listHtml}</div>
       </div>`;
@@ -894,7 +965,7 @@
       const isDm = dmPeer !== 'ALL';
       const subBar = `<div style="display:flex;gap:5px;margin-bottom:5px">${['💬 ЧАТЫ', '📰 СВОДКА', '👥 КОНТАКТЫ'].map((t, i) => `<div class="p-btn ${netSub === i ? 'p-act' : ''}" style="flex:1" data-ns="${i}"><span>${t}</span></div>`).join('')}</div>`;
       const offlineBar = netSub === 2 ? `<div style="display:flex;justify-content:flex-end;margin-bottom:5px"><div class="p-btn" id="bPruneOff"><span>🧹 ОФФЛАЙН (>1Ч)</span></div></div>` : '';
-      const chBar = netSub === 0 ? `<div style="display:flex;gap:5px;overflow-x:auto;margin-bottom:5px"><div class="chip ${!isDm && room === PUB_ROOM ? 'act' : ''}" data-rm="${PUB_ROOM}">📡 ${PUB_ROOM}</div>${S.rooms.map(r => `<div class="chip ${!isDm && room === r.code ? 'act' : ''}" data-rm="${esc(r.code)}">🔒 ${esc(r.alias || r.code)}</div>`).join('')}<div class="chip" id="addRm">+ КАНАЛ</div></div>` : '';
+      const chBar = netSub === 0 ? `<div style="display:flex;gap:5px;overflow-x:auto;margin-bottom:5px"><div class="chip ${!isDm && room === PUB_ROOM ? 'act' : ''}" data-rm="${PUB_ROOM}">📡 ${PUB_ROOM}</div>${hasGame() ? S.rooms.map(r => `<div class="chip ${!isDm && room === r.code ? 'act' : ''}" data-rm="${esc(r.code)}">🔒 ${esc(r.alias || r.code)}</div>`).join('') + '<div class="chip" id="addRm">+ КАНАЛ</div>' : ''}</div>` : '';
       const dmBar = (netSub === 0 && isDm) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#1d2a24;border:1px solid #7fb069;padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:#7fb069;font-size:11px;font-weight:bold">🔒 ЛС: ${esc(dmTitle)}</span><div style="display:flex;gap:4px"><div class="p-btn p-act" id="bTx"><span>💸 RU</span></div><div class="p-btn" id="bClrDm"><span>🧹</span></div></div></div>` : '';
       const rmP = window.ZPDA_RADIO?.getRoomPrefs ? ZPDA_RADIO.getRoomPrefs(room) : { sound: true, voice: true };
       const chCfgBar = (netSub === 0 && !isDm) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#1a211e;border:1px solid ${room === PUB_ROOM ? '#3c4844' : '#cfaf70'};padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:${room === PUB_ROOM ? '#86948e' : '#cfaf70'};font-size:11px">${room === PUB_ROOM ? '📡 ОБЩИЙ ЭФИР' : `🔒 ${esc(rmTitle)}`}</span><div style="display:flex;gap:4px"><div class="p-btn ${rmP.sound ? 'p-grn' : ''}" id="bRmSnd"><span>${rmP.sound ? '🔊' : '🔇'}</span></div><div class="p-btn ${rmP.voice ? 'p-grn' : ''}" id="bRmVoc"><span>${rmP.voice ? '🎙 АВТО' : '🎙 ВЫКЛ'}</span></div>${room !== PUB_ROOM ? '<div class="p-btn p-grn" id="bInv"><span>➕</span></div><div class="p-btn" id="bChCfg"><span>⚙</span></div>' : ''}</div></div>` : '';
@@ -905,7 +976,7 @@
       if (netSub === 0) body = `<div id="cBox" style="flex:1;overflow-y:auto"></div>`;
       else if (netSub === 1) body = `<div style="flex:1;overflow-y:auto">${S.news.length ? S.news.map(n => `<div class="p-card"><div style="color:#cfaf70;font-weight:bold">[${esc(n.time)}] ${esc(n.a)}: ${esc(n.tt)}</div><div style="margin-top:3px">${linkify(n.b)}</div></div>`).join('') : 'Сводок пока нет.'}</div>`;
       else {
-        const list = Object.values(S.peers).filter(p => p.c !== 'BRIDGE' && p.pk !== myPk);
+        const list = Object.values(S.peers).filter(p => isPeerVisible(p));
         body = `<div style="margin-bottom:5px"><div class="p-btn p-act" id="bClrPeers"><span>🧹 УБРАТЬ ОФЛАЙН (>1 ЧАСА)</span></div></div><div style="flex:1;overflow-y:auto">${list.length ? list.map(p => {
           const fc = FACTIONS[p.f] || FACTIONS[0], d = (hasGps && p.lat) ? ` • ${Math.round(distM(myLat, myLon, p.lat, p.lon))} м` : '';
           return `<div class="p-card"><div style="color:${fc.c};font-weight:bold">${esc(p.c)} [${fc.t}]${p.unr ? ` (+${p.unr})` : ''}</div><div style="font-size:10px;color:#86948e">${STATUSES[p.st] || ''}${d}</div><div style="display:flex;gap:5px;margin-top:6px"><div class="p-btn p-grn" style="flex:1" data-dm="${esc(p.pk)}"><span>💬 ЛС</span></div><div class="p-btn p-act" style="flex:1" data-ptx="${esc(p.pk)}"><span>💸 RU</span></div><div class="p-btn p-red" style="flex:1" data-phk="${esc(p.pk)}"><span>⚡ ВЗЛОМ</span></div></div></div>`;
@@ -1023,7 +1094,7 @@
         return `<div class="chip ${act ? 'act' : ''}" style="${act ? 'background:#7fb069;border-color:#7fb069;color:#101413' : 'border-color:#7fb069;color:#7fb069'}" data-dmchip="${esc(pk)}">💬 ${esc(title)}</div>`;
       }).join('');
       const subBar = `<div style="display:flex;gap:5px;margin-bottom:5px">${['💬 ЧАТЫ', '📰 СВОДКА', '👥 КОНТАКТЫ'].map((t, i) => `<div class="p-btn ${netSub === i ? 'p-act' : ''}" style="flex:1" data-ns="${i}"><span>${t}</span></div>`).join('')}</div>`;
-      const chBar = netSub === 0 ? `<div style="display:flex;gap:5px;overflow-x:auto;margin-bottom:5px"><div class="chip ${!isDm && room === PUB_ROOM ? 'act' : ''}" data-rm="${PUB_ROOM}">📡 ${PUB_ROOM}</div>${S.rooms.map(r => `<div class="chip ${!isDm && room === r.code ? 'act' : ''}" data-rm="${esc(r.code)}">🔒 ${esc(r.alias || r.code)}</div>`).join('')}<div class="chip" id="addRm">+ КАНАЛ</div>${dmChips}</div>` : '';
+      const chBar = netSub === 0 ? `<div style="display:flex;gap:5px;overflow-x:auto;margin-bottom:5px"><div class="chip ${!isDm && room === PUB_ROOM ? 'act' : ''}" data-rm="${PUB_ROOM}">📡 ${PUB_ROOM}</div>${hasGame() ? S.rooms.map(r => `<div class="chip ${!isDm && room === r.code ? 'act' : ''}" data-rm="${esc(r.code)}">🔒 ${esc(r.alias || r.code)}</div>`).join('') + '<div class="chip" id="addRm">+ КАНАЛ</div>' : ''}${dmChips}</div>` : '';
       const dmBar = (netSub === 0 && isDm) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#1d2a24;border:1px solid #7fb069;padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:#7fb069;font-size:11px;font-weight:bold">🔒 ЛС: ${esc(dmTitle)}</span><div style="display:flex;gap:4px"><div class="p-btn p-act" id="bTx"><span>💸 RU</span></div><div class="p-btn p-red" id="bHk"><span>⚡ ВЗЛОМ</span></div><div class="p-btn" id="bClrDm"><span>🧹</span></div></div></div>` : '';
       const rmP = window.ZPDA_RADIO?.getRoomPrefs ? ZPDA_RADIO.getRoomPrefs(room) : { sound: true, voice: true };
       const chCfgBar = (netSub === 0 && !isDm) ? `<div style="display:flex;justify-content:space-between;align-items:center;background:#1a211e;border:1px solid ${room === PUB_ROOM ? '#3c4844' : '#cfaf70'};padding:4px 8px;border-radius:4px;margin-bottom:5px"><span style="color:${room === PUB_ROOM ? '#86948e' : '#cfaf70'};font-size:11px">${room === PUB_ROOM ? '📡 ОБЩИЙ ЭФИР' : `🔒 ${esc(rmTitle)}`}</span><div style="display:flex;gap:4px"><div class="p-btn ${rmP.sound ? 'p-grn' : ''}" id="bRmSnd"><span>${rmP.sound ? '🔊' : '🔇'}</span></div><div class="p-btn ${rmP.voice ? 'p-grn' : ''}" id="bRmVoc"><span>${rmP.voice ? '🎙 АВТО' : '🎙 ВЫКЛ'}</span></div>${room !== PUB_ROOM ? '<div class="p-btn p-grn" id="bInv"><span>➕</span></div><div class="p-btn" id="bChCfg"><span>⚙</span></div>' : ''}</div></div>` : '';
@@ -1170,9 +1241,13 @@
       scr.innerHTML = `<div style="display:flex;flex-direction:column;height:100%;padding:6px"><div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:5px">${chips}</div><div style="flex:1;overflow-y:auto">${list}</div></div>`;
       scr.querySelectorAll('[data-wc]').forEach(b => b.onclick = () => { wikiCat = b.dataset.wc; render(); });
     } else {
-      const admCard = myAdm ? `<div class="p-card" style="border-color:#cfaf70"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">👑 ПАНЕЛЬ УПРАВЛЕНИЯ [ШТАБ]</div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-act" style="flex:1" id="bAdmNews"><span>📰 НОВОСТЬ</span></div><div class="p-btn p-red" style="flex:1" id="bAdmEmit"><span>☢ ВЫБРОС</span></div></div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-grn" style="flex:1" id="bAdmRu"><span>💸 ВЫДАТЬ RU</span></div><div class="p-btn p-red" style="flex:1" id="bAdmBan"><span>🚫 БАН/РАЗБАН</span></div></div><div class="p-btn" id="bAdmStop"><span>⏹ СТОП ВЫБРОС</span></div></div>` : '';
-      scr.innerHTML = `<div style="padding:6px;overflow-y:auto;height:100%">${admCard}<div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">🔐 ВХОД ПО ПОЗЫВНОМУ И ПАРОЛЮ</div><input class="p-inp" id="pCall" value="${esc(S.call)}" placeholder="Позывной" style="margin-bottom:6px"><input class="p-inp" id="pPass" type="password" value="${esc(S.pass || '')}" placeholder="Пароль (мин. 4 символа)" style="margin-bottom:6px"><input class="p-inp" id="pHint" value="${esc(S.hint || '')}" placeholder="Подсказка (необязательно)" style="margin-bottom:6px"><div class="p-btn p-act" id="pLogin"><span>🔑 ВОЙТИ / ЗАКРЕПИТЬ ПОЗЫВНОЙ</span></div><div class="p-btn" id="pRename" style="margin-top:6px"><span>✏️ СМЕНИТЬ ПОЗЫВНОЙ</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">СТАТУС И ГРУППИРОВКА</div><select class="p-inp" id="pFac" style="margin-bottom:6px">${FACTIONS.map((f, i) => `<option value="${i}" ${S.fac === i ? 'selected' : ''}>${f.t}</option>`).join('')}</select><select class="p-inp" id="pSt" style="margin-bottom:6px">${STATUSES.map((s, i) => `<option value="${i}" ${S.st === i ? 'selected' : ''}>${s}</option>`).join('')}</select><div class="p-btn p-grn" id="pSave"><span>СОХРАНИТЬ СТАТУС</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold">БАЛАНС: ${S.ru} RU • ЯЧЕЙКА: ${S.stash || 0} RU</div><div style="font-size:10px;color:#86948e;word-break:break-all;margin:5px 0">ID: ${getPub()}</div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-act" style="flex:1" id="bToStash"><span>📥 В ЯЧЕЙКУ</span></div><div class="p-btn" style="flex:1" id="bFromStash"><span>📤 СНЯТЬ</span></div>${(S.wlog || []).length ? `<div style="width:100%;margin-top:6px;border-top:1px solid #2b3532;padding-top:4px">${(S.wlog || []).slice(0, 8).map(w => `<div style="font-size:10px;line-height:1.35;color:${w.a > 0 ? '#7FB069' : '#E57373'}">[${esc(w.t)}] ${w.a > 0 ? '+' + w.a : w.a} RU • ${esc(w.p)} (${esc(w.r)})</div>`).join('')}</div>` : ''}</div><div style="display:flex;gap:6px"><div class="p-btn" style="flex:1" id="pExp"><span>🔑 ЭКСПОРТ</span></div><div class="p-btn" style="flex:1" id="pImp"><span>📥 ИМПОРТ</span></div></div></div></div>`;
-      if (myAdm) {
+      const gameCard = hasGame()
+        ? `<div class="p-card" style="border-color:#7fb069"><div style="color:#7fb069;font-weight:bold;margin-bottom:6px">🎮 АКТИВНАЯ ИГРА: ${esc(S.gameKey)} ${isGameAdmin() ? '[ОРГАНИЗАТОР]' : ''}</div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-act" style="flex:1" id="bCopyGLink"><span>🔗 ССЫЛКА-ПРОПУСК</span></div><div class="p-btn" style="flex:1" id="bLeaveGame"><span>🚪 ВЫЙТИ</span></div></div>${isGameAdmin() ? '<div class="p-btn p-red" id="bStopGame"><span>⏹ СТОП-ИГРА (ДЛЯ ВСЕХ)</span></div>' : ''}</div>`
+        : `<div class="p-card" style="border-color:#cfaf70"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">🔒 ТАКТИЧЕСКИЙ КОНТУР (НЕ АКТИВЕН)</div><input class="p-inp" id="profGkInp" placeholder="Код игры" style="margin-bottom:6px;text-transform:uppercase"><div style="display:flex;gap:6px"><div class="p-btn p-grn" style="flex:1" id="bProfJoin"><span>🔑 ВОЙТИ</span></div>${myAdm ? '<div class="p-btn p-act" style="flex:1" id="bProfCreate"><span>👑 СОЗДАТЬ</span></div>' : ''}</div></div>`;
+      const myGameAdm = myAdm || isGameAdmin();
+      const admCard = myGameAdm ? `<div class="p-card" style="border-color:#cfaf70"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">👑 ПАНЕЛЬ УПРАВЛЕНИЯ [ШТАБ]</div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-act" style="flex:1" id="bAdmNews"><span>📰 НОВОСТЬ</span></div><div class="p-btn p-red" style="flex:1" id="bAdmEmit"><span>☢ ВЫБРОС</span></div></div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-grn" style="flex:1" id="bAdmRu"><span>💸 ВЫДАТЬ RU</span></div><div class="p-btn p-red" style="flex:1" id="bAdmBan"><span>🚫 БАН/РАЗБАН</span></div></div><div class="p-btn" id="bAdmStop"><span>⏹ СТОП ВЫБРОС</span></div></div>` : '';
+      scr.innerHTML = `<div style="padding:6px;overflow-y:auto;height:100%">${gameCard}${admCard}<div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">🔐 ВХОД ПО ПОЗЫВНОМУ И ПАРОЛЮ</div><input class="p-inp" id="pCall" value="${esc(S.call)}" placeholder="Позывной" style="margin-bottom:6px"><input class="p-inp" id="pPass" type="password" value="${esc(S.pass || '')}" placeholder="Пароль (мин. 4 символа)" style="margin-bottom:6px"><input class="p-inp" id="pHint" value="${esc(S.hint || '')}" placeholder="Подсказка (необязательно)" style="margin-bottom:6px"><div class="p-btn p-act" id="pLogin"><span>🔑 ВОЙТИ / ЗАКРЕПИТЬ ПОЗЫВНОЙ</span></div><div class="p-btn" id="pRename" style="margin-top:6px"><span>✏️ СМЕНИТЬ ПОЗЫВНОЙ</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold;margin-bottom:6px">СТАТУС И ГРУППИРОВКА</div><select class="p-inp" id="pFac" style="margin-bottom:6px">${FACTIONS.map((f, i) => `<option value="${i}" ${S.fac === i ? 'selected' : ''}>${f.t}</option>`).join('')}</select><select class="p-inp" id="pSt" style="margin-bottom:6px">${STATUSES.map((s, i) => `<option value="${i}" ${S.st === i ? 'selected' : ''}>${s}</option>`).join('')}</select><div class="p-btn p-grn" id="pSave"><span>СОХРАНИТЬ СТАТУС</span></div></div><div class="p-card"><div style="color:#cfaf70;font-weight:bold">БАЛАНС: ${S.ru} RU • ЯЧЕЙКА: ${S.stash || 0} RU</div><div style="font-size:10px;color:#86948e;word-break:break-all;margin:5px 0">ID: ${getPub()}</div><div style="display:flex;gap:6px;margin-bottom:6px"><div class="p-btn p-act" style="flex:1" id="bToStash"><span>📥 В ЯЧЕЙКУ</span></div><div class="p-btn" style="flex:1" id="bFromStash"><span>📤 СНЯТЬ</span></div>${(S.wlog || []).length ? `<div style="width:100%;margin-top:6px;border-top:1px solid #2b3532;padding-top:4px">${(S.wlog || []).slice(0, 8).map(w => `<div style="font-size:10px;line-height:1.35;color:${w.a > 0 ? '#7FB069' : '#E57373'}">[${esc(w.t)}] ${w.a > 0 ? '+' + w.a : w.a} RU • ${esc(w.p)} (${esc(w.r)})</div>`).join('')}</div>` : ''}</div><div style="display:flex;gap:6px"><div class="p-btn" style="flex:1" id="pExp"><span>🔑 ЭКСПОРТ</span></div><div class="p-btn" style="flex:1" id="pImp"><span>📥 ИМПОРТ</span></div></div></div></div>`;
+      if (myGameAdm) {
         document.getElementById('bAdmNews').onclick = async () => {
           const tt = (prompt('Заголовок новости:') || '').trim(); if (!tt) return;
           const m = (prompt('Текст сводки:') || '').trim(); if (!m) return;
@@ -1211,6 +1286,16 @@
           S.emit = { phase: 3, left: 0, ts: Date.now() }; renderEmit();
         };
       }
+      const bCgl = document.getElementById('bCopyGLink');
+      if (bCgl) bCgl.onclick = () => { const u = location.origin + location.pathname + '#key=' + encodeURIComponent(S.gameKey); navigator.clipboard?.writeText(u); alert('🔗 Ссылка-пропуск скопирована:\n' + u); };
+      const bLg = document.getElementById('bLeaveGame');
+      if (bLg) bLg.onclick = () => { if (confirm('Выйти из текущей игры и очистить метки выезда?')) leaveGameCleanup(); };
+      const bSg = document.getElementById('bStopGame');
+      if (bSg) bSg.onclick = async () => { if (!confirm('Завершить игру для ВСЕХ участников?')) return; await sendPkt({ tp: 'GAME_STOP', rm: 'GAME_MAIN', m: 'Стоп-игра' }); leaveGameCleanup(); };
+      const bPj = document.getElementById('bProfJoin');
+      if (bPj) bPj.onclick = () => { const k = (document.getElementById('profGkInp').value || '').trim().toUpperCase().slice(0, 32); if (k.length >= 3) { S.gameKey = k; S.gameOwner = ''; save(); connect(); sendPing(); render(); } };
+      const bPc = document.getElementById('bProfCreate');
+      if (bPc) bPc.onclick = () => { const k = (document.getElementById('profGkInp').value || '').trim().toUpperCase().slice(0, 32) || ('ZONE-' + Math.floor(1000 + Math.random() * 9000)); S.gameKey = k; S.gameOwner = myPk; save(); connect(); sendPing(); render(); alert(`👑 Игра «${k}» создана!`); };
       const inBase = () => hasGps && S.pins.some(p => p.tp === 'BASE' && p.lat != null && p.lon != null && distM(myLat, myLon, p.lat, p.lon) <= (p.rad || 40));
       document.getElementById('pSave').onclick = async () => { S.fac = +document.getElementById('pFac').value; S.st = +document.getElementById('pSt').value; save(); await sendPing(); render(); alert('Статус обновлён'); };
       document.getElementById('bToStash').onclick = () => { if (!inBase()) { alert('Ячейка доступна только в радиусе Базы'); return; } const amt = parseInt(prompt(`В ячейку (есть ${S.ru} RU):`, '100') || '0', 10); if (amt > 0 && amt <= S.ru) { S.ru -= amt; S.stash = (S.stash || 0) + amt; save(); render(); } };
