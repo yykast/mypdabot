@@ -153,7 +153,7 @@
     const clean = (rawCode.includes('key=') ? decodeURIComponent(rawCode.split('key=')[1].split('&')[0]) : rawCode).trim().toUpperCase().slice(0, 32);
     if (clean.length < 3) { alert('Введите код игры (минимум 3 символа)'); return false; }
     if (isAdmin(getPub().toLowerCase())) {
-      S.gameKey = clean; S.gameOwner = getPub().toLowerCase(); S.gameExp = 0; room = 'GAME_MAIN';
+      resetGameWorld(); S.gameKey = clean; S.gameOwner = getPub().toLowerCase(); S.gameExp = 0; room = 'GAME_MAIN';
       save(); connect(); sendPing(); render(); return true;
     }
     const openWs = Object.values(sockets).filter(ws => ws.readyState === 1);
@@ -170,7 +170,7 @@
         if (!bestOpen) { if (onStatus) onStatus(''); alert('⛔ Код игры не найден или не подтверждён Штабом!'); resolve(false); return; }
         if (latestStopTs > 0 && latestStopTs >= bestOpen.ts) { if (onStatus) onStatus(''); alert('⏹ Эта игра уже завершена организатором!'); resolve(false); return; }
         if (bestOpen.exp > 0 && Date.now() >= bestOpen.exp) { if (onStatus) onStatus(''); alert('⌛ Срок действия кода игры истёк!'); resolve(false); return; }
-        S.gameKey = clean; S.gameOwner = bestOpen.owner; S.gameExp = bestOpen.exp; room = 'GAME_MAIN';
+        resetGameWorld(); S.gameKey = clean; S.gameOwner = bestOpen.owner; S.gameExp = bestOpen.exp; room = 'GAME_MAIN';
         save(); connect(); sendPing(); render(); resolve(true);
       };
       openWs.forEach(ws => {
@@ -198,6 +198,10 @@
       setTimeout(finish, 3200);
     });
   }
+  const resetGameWorld = () => {
+    S.emit = null; S.pins = []; S.quests = []; S.peers = {};
+    S.msgs = S.msgs.filter(m => m.to === 'ALL' && m.rm === PUB_ROOM);
+  };
   const leaveGameCleanup = () => {
     S.gameKey = ''; S.gameOwner = ''; S.gameExp = 0; S.emit = null;
     S.pins = []; S.quests = []; S.peers = {}; S.rooms = [];
@@ -920,7 +924,7 @@
       </div>`;
       document.getElementById('gkJoin').onclick = () => { const lbl = document.getElementById('gkJoinLbl'); verifyAndJoinGame(document.getElementById('gkInp').value || '', msg => { if (lbl) lbl.textContent = msg || '🔑 ВОЙТИ В ИГРУ ПО КОДУ'; }); };
       const bCr = document.getElementById('gkCreate');
-      if (bCr) bCr.onclick = async () => { const k = (document.getElementById('gkInp').value || '').trim().toUpperCase().slice(0, 32) || ('ZONE-' + Math.floor(1000 + Math.random() * 9000)); const dur = Number(document.getElementById('gkDur')?.value || 0); const exp = dur > 0 ? (Date.now() + dur) : 0; S.gameKey = k; S.gameOwner = myPk; S.gameExp = exp; room = 'GAME_MAIN'; save(); connect(); await sendPkt({ tp: 'GAME_OPEN', rm: 'GAME_MAIN', m: `Игра ${k} открыта`, ex: String(exp) }); sendPing(); render(); alert(`👑 Игра «${k}» создана! Открыт общий чат игры.`); };
+      if (bCr) bCr.onclick = async () => { const k = (document.getElementById('gkInp').value || '').trim().toUpperCase().slice(0, 32) || ('ZONE-' + Math.floor(1000 + Math.random() * 9000)); const dur = Number(document.getElementById('gkDur')?.value || 0); const exp = dur > 0 ? (Date.now() + dur) : 0; resetGameWorld(); S.gameKey = k; S.gameOwner = myPk; S.gameExp = exp; room = 'GAME_MAIN'; save(); connect(); await sendPkt({ tp: 'GAME_OPEN', rm: 'GAME_MAIN', m: `Игра ${k} открыта`, ex: String(exp) }); sendPing(); render(); alert(`👑 Игра «${k}» создана! Открыт общий чат игры.`); };
       return;
     }
     if (tab === 0) {
@@ -1346,7 +1350,7 @@
       const bPj = document.getElementById('bProfJoin');
       if (bPj) bPj.onclick = () => verifyAndJoinGame(document.getElementById('profGkInp').value || '');
       const bPc = document.getElementById('bProfCreate');
-      if (bPc) bPc.onclick = async () => { const k = (document.getElementById('profGkInp').value || '').trim().toUpperCase().slice(0, 32) || ('ZONE-' + Math.floor(1000 + Math.random() * 9000)); const dur = Number(document.getElementById('profGkDur')?.value || 0); const exp = dur > 0 ? (Date.now() + dur) : 0; S.gameKey = k; S.gameOwner = myPk; S.gameExp = exp; room = 'GAME_MAIN'; save(); connect(); await sendPkt({ tp: 'GAME_OPEN', rm: 'GAME_MAIN', m: `Игра ${k} открыта`, ex: String(exp) }); sendPing(); render(); alert(`👑 Игра «${k}» создана!`); };
+      if (bPc) bPc.onclick = async () => { const k = (document.getElementById('profGkInp').value || '').trim().toUpperCase().slice(0, 32) || ('ZONE-' + Math.floor(1000 + Math.random() * 9000)); const dur = Number(document.getElementById('profGkDur')?.value || 0); const exp = dur > 0 ? (Date.now() + dur) : 0; resetGameWorld(); S.gameKey = k; S.gameOwner = myPk; S.gameExp = exp; room = 'GAME_MAIN'; save(); connect(); await sendPkt({ tp: 'GAME_OPEN', rm: 'GAME_MAIN', m: `Игра ${k} открыта`, ex: String(exp) }); sendPing(); render(); alert(`👑 Игра «${k}» создана!`); };
       const inBase = () => hasGps && S.pins.some(p => p.tp === 'BASE' && p.lat != null && p.lon != null && distM(myLat, myLon, p.lat, p.lon) <= (p.rad || 40));
       document.getElementById('pSave').onclick = async () => { S.fac = +document.getElementById('pFac').value; S.st = +document.getElementById('pSt').value; save(); await sendPing(); render(); alert('Статус обновлён'); };
       document.getElementById('bToStash').onclick = () => { if (!inBase()) { alert('Ячейка доступна только в радиусе Базы'); return; } const amt = parseInt(prompt(`В ячейку (есть ${S.ru} RU):`, '100') || '0', 10); if (amt > 0 && amt <= S.ru) { S.ru -= amt; S.stash = (S.stash || 0) + amt; save(); render(); } };
