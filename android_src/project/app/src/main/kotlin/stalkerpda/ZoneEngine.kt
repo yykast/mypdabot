@@ -1661,12 +1661,14 @@ class ZoneEngine(
                 onIncomingAlert?.invoke(pkt.title.ifEmpty { "Сводка Зоны" }, pkt.text, true)
             }
             "GAME_OPEN" -> {
+                nostr.onGameManifestSeen(pkt, authorPub)
                 if (nostr.hasActiveGame() && pkt.isAdminSigned) {
                     nostr.gameExpiresAtMs = pkt.extra.toLongOrNull() ?: 0L
                     nostr.gameOwnerPubHex = authorPub
                 }
             }
             "GAME_STOP" -> {
+                nostr.onGameManifestSeen(pkt, authorPub)
                 if (nostr.hasActiveGame() && (pkt.isAdminSigned || authorPub.equals(nostr.gameOwnerPubHex, true))) {
                     onIncomingAlert?.invoke("⏹ СТОП-ИГРА", "Организатор завершил игровую сессию.", true)
                     leaveGameCleanup()
