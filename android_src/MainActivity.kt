@@ -191,7 +191,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     private fun startAndBindService() {
         val intent = Intent(this, ZonePdaService::class.java)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) try { startForegroundService(intent) } catch (_: Throwable) { try { startService(Intent(this, ZoneService::class.java)) } catch (_: Throwable) {} }
             else startService(intent)
             bindService(intent, conn, Context.BIND_AUTO_CREATE)
         } catch (_: Exception) { }
@@ -230,6 +230,7 @@ class MainActivity : ComponentActivity(), LocationListener {
     @Suppress("DEPRECATION")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        } catch (_: Throwable) {}
         pdaService?.mesh?.let { it.stop(); it.start() }
     }
 
