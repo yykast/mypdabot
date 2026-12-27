@@ -579,7 +579,6 @@ internal fun MainActivity.refreshRadarAndMapTab() {
         val rebuilt = buildRadarAndMapPage()
         while (rebuilt.childCount > 0) { val ch = rebuilt.getChildAt(0); rebuilt.removeViewAt(0); p0.addView(ch) }
     }
-    val n = nostr
     val myPub = n?.pubKeyHex.orEmpty()
     pageViews.getOrNull(0)?.findViewWithTag<LinearLayout>("pin_filter_row")?.let { row ->
         row.removeAllViews()
