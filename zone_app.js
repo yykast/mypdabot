@@ -274,7 +274,7 @@
       : (full.tp === 'GPS' ? `[${full.c}] 📍 ${full.lat?.toFixed(5)}, ${full.lon?.toFixed(5)}` : '');
     const content = isDm ? await encDm(jsonStr, pub, toUp) : (isPub ? (readable || jsonStr) : jsonStr);
     const tags = [['t', await gameRoomTag(rm)]];
-    if (isPub && !isVoice && !isDm) tags.push(['zpda', jsonStr]);
+    if ((isPub || rm === 'GAME_MAIN') && !isVoice && !isDm) tags.push(['zpda', jsonStr]);
     let ev = { kind: KIND, pubkey: pub, created_at: Math.floor(Date.now() / 1000), tags, content };
 
     try {
