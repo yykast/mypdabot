@@ -912,19 +912,14 @@
     renderHdr(); renderNav();
     const scr = document.getElementById('scr'), myPk = getPub().toLowerCase(), myAdm = isAdmin(myPk);
     if ((tab === 0 || tab === 2) && !hasGame()) {
-      const canCreate = isAdmin(myPk);
       scr.innerHTML = `<div style="padding:12px;display:flex;flex-direction:column;justify-content:center;height:100%">
         <div class="p-card" style="border-color:#cfaf70;padding:14px">
           <div style="color:#cfaf70;font-weight:bold;font-size:13px;margin-bottom:6px">🔒 ТАКТИЧЕСКИЙ КОНТУР ЗАБЛОКИРОВАН</div>
-          <div style="font-size:11px;color:#86948e;margin-bottom:10px">Карта, GPS, метки, задачи и закрытые каналы изолированы. Введите Код допуска игры.<br><br>Открытое Радио Базы (<b>ZONE-PUBLIC</b>) и <b>ВИКИ</b> доступны без кода.</div>
-          <input id="gkInp" class="p-inp" value="${esc(pendingGameKey)}" placeholder="Код допуска игры (напр. КОРДОН-26)" style="margin-bottom:8px;text-transform:uppercase">${canCreate ? '<select id="gkDur" class="p-inp" style="margin-bottom:8px"><option value="21600000">⏱ Длительность: 6 часов</option><option value="43200000" selected>⏱ Длительность: 12 часов</option><option value="86400000">⏱ Длительность: 24 часа</option><option value="172800000">⏱ Длительность: 48 часов</option><option value="0">♾ Без таймера (до Стоп-игры)</option></select>' : ''}
-          <div class="p-btn p-grn" id="gkJoin" style="margin-bottom:${canCreate ? '8px' : '0'}"><span id="gkJoinLbl">🔑 ВОЙТИ В ИГРУ ПО КОДУ</span></div>
-          ${canCreate ? '<div class="p-btn p-act" id="gkCreate"><span>👑 СОЗДАТЬ НОВУЮ ИГРУ (ОРГАНИЗАТОР)</span></div>' : ''}
+          <div style="font-size:11px;color:#86948e;margin-bottom:10px">Для доступа к карте, меткам, радару и задачам введите Код допуска игры в разделе <b>ДОСЬЕ</b>.<br><br>Открытое Радио Базы (<b>ZONE-PUBLIC</b>) и <b>ВИКИ</b> доступны без кода.</div>
+          <div class="p-btn p-act" id="gkGoProf"><span>👤 ПЕРЕЙТИ В ДОСЬЕ ДЛЯ ВВОДА КОДА</span></div>
         </div>
       </div>`;
-      document.getElementById('gkJoin').onclick = () => { const lbl = document.getElementById('gkJoinLbl'); verifyAndJoinGame(document.getElementById('gkInp').value || '', msg => { if (lbl) lbl.textContent = msg || '🔑 ВОЙТИ В ИГРУ ПО КОДУ'; }); };
-      const bCr = document.getElementById('gkCreate');
-      if (bCr) bCr.onclick = async () => { const k = (document.getElementById('gkInp').value || '').trim().toUpperCase().slice(0, 32) || ('ZONE-' + Math.floor(1000 + Math.random() * 9000)); const dur = Number(document.getElementById('gkDur')?.value || 0); const exp = dur > 0 ? (Date.now() + dur) : 0; resetGameWorld(); S.gameKey = k; S.gameOwner = myPk; S.gameExp = exp; room = 'GAME_MAIN'; save(); connect(); await sendPkt({ tp: 'GAME_OPEN', rm: 'GAME_MAIN', m: `Игра ${k} открыта`, ex: String(exp) }); sendPing(); render(); alert(`👑 Игра «${k}» создана! Открыт общий чат игры.`); };
+      document.getElementById('gkGoProf').onclick = () => { tab = 4; render(); };
       return;
     }
     if (tab === 0) {
