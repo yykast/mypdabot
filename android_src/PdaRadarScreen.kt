@@ -542,14 +542,27 @@ internal fun MainActivity.renderGameGateOverlay(container: LinearLayout) {
         typeface = Typeface.MONOSPACE
     }
     card.addView(etCode)
+    val durLabels = listOf("⏱ Длительность: 6 часов", "⏱ Длительность: 12 часов", "⏱ Длительность: 24 часа", "⏱ Длительность: 48 часов", "♾ Без таймера (до Стоп-игры)")
+    val durValues = listOf(21_600_000L, 43_200_000L, 86_400_000L, 172_800_000L, 0L)
+    val spDur = Spinner(this).apply {
+        adapter = ArrayAdapter(this@renderGameGateOverlay, android.R.layout.simple_spinner_dropdown_item, durLabels)
+        setSelection(1)
+    }
+    if (n.isLocalUserAdmin()) card.addView(spDur, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(6) })
+
     card.addView(Button(this).apply {
         text = "🔑 ВОЙТИ В ИГРУ ПО КОДУ"
         textSize = 11f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
         setTextColor(Color.parseColor("#101413")); background = pdaBox("#7FB069", "#7FB069", 4)
         setOnClickListener {
-            val k = etCode.text.toString().trim().uppercase(Locale.US).take(32)
-            if (k.length < 3) { Toast.makeText(this@renderGameGateOverlay, "Введите код (минимум 3 символа)", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
-            n.enterGame(k, asCreator = false); z.sendPresencePing(); refreshAllPdaUi()
+            isEnabled = false; text = "⏳ ПРОВЕРКА ПОДПИСИ..."
+            n.verifyAndJoinGame(etCode.text.toString()) { ok, msg ->
+                runOnUiThread {
+                    isEnabled = true; text = "🔑 ВОЙТИ В ИГРУ ПО КОДУ"
+                    Toast.makeText(this@renderGameGateOverlay, msg, Toast.LENGTH_SHORT).show()
+                    if (ok) { activeChannelCode = "GAME_MAIN"; activeDmPeerHex = "ALL"; z.sendPresencePing(); refreshAllPdaUi() }
+                }
+            }
         }
     }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(8) })
     if (n.isLocalUserAdmin()) {
@@ -559,8 +572,13 @@ internal fun MainActivity.renderGameGateOverlay(container: LinearLayout) {
             setTextColor(Color.parseColor("#101413")); background = pdaBox("#CFAF70", "#CFAF70", 4)
             setOnClickListener {
                 val k = etCode.text.toString().trim().uppercase(Locale.US).take(32).ifEmpty { "ZONE-${(1000..9999).random()}" }
-                n.enterGame(k, asCreator = true); z.sendPresencePing(); refreshAllPdaUi()
-                Toast.makeText(this@renderGameGateOverlay, "👑 Игра «$k» запущена!", Toast.LENGTH_SHORT).show()
+                val dMs = durValues.getOrElse(spDur.selectedItemPosition) { 0L }
+                val exp = if (dMs > 0L) System.currentTimeMillis() + dMs else 0L
+                n.enterGame(k, asCreator = true, expiresAtMs = exp)
+                n.publishPacket(ZonePacket(type = "GAME_OPEN", senderCall = z.myCallsign, room = "GAME_MAIN", text = "Игра $k открыта", extra = exp.toString()))
+                activeChannelCode = "GAME_MAIN"; activeDmPeerHex = "ALL"
+                z.sendPresencePing(); refreshAllPdaUi()
+                Toast.makeText(this@renderGameGateOverlay, "👑 Игра «$k» создана! Открыт общий чат.", Toast.LENGTH_SHORT).show()
             }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(6) })
     }

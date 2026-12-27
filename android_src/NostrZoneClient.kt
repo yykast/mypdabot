@@ -305,23 +305,101 @@ class NostrZoneClient(private val context: Context) {
         get() = context.getSharedPreferences("stalker_pda_prefs", Context.MODE_PRIVATE).getString("game_owner_pub", "") ?: ""
         set(v) = context.getSharedPreferences("stalker_pda_prefs", Context.MODE_PRIVATE).edit().putString("game_owner_pub", v.trim().lowercase(Locale.US)).apply()
 
+    var gameExpiresAtMs: Long
+        get() = context.getSharedPreferences("stalker_pda_prefs", Context.MODE_PRIVATE).getLong("game_expires_at", 0L)
+        set(v) = context.getSharedPreferences("stalker_pda_prefs", Context.MODE_PRIVATE).edit().putLong("game_expires_at", v).apply()
+
     fun hasActiveGame(): Boolean = gameKey.isNotEmpty()
+    fun isGameExpired(): Boolean = hasActiveGame() && gameExpiresAtMs > 0L && System.currentTimeMillis() >= gameExpiresAtMs
     fun isGameAdmin(): Boolean = hasActiveGame() && (isLocalUserAdmin() || (gameOwnerPubHex.isNotEmpty() && gameOwnerPubHex.equals(pubKeyHex, true)))
 
-    fun enterGame(code: String, asCreator: Boolean = false) {
+    fun enterGame(code: String, asCreator: Boolean = false, expiresAtMs: Long = 0L) {
         val extracted = if (code.contains("key=", true)) code.substringAfterLast("key=").substringBefore("&") else code
         val clean = extracted.trim().uppercase(Locale.US).take(32)
         if (clean.length < 3) return
         gameKey = clean
         gameOwnerPubHex = if (asCreator) pubKeyHex else ""
+        gameExpiresAtMs = expiresAtMs
         Thread { try { if (isEnabled) { disconnect(); connect() } } catch (_: Exception) {} }.start()
     }
 
     fun clearGameSession() {
         gameKey = ""
         gameOwnerPubHex = ""
+        gameExpiresAtMs = 0L
         try { privateChannels.clear(); saveChannels() } catch (_: Exception) {}
         Thread { try { if (isEnabled) { disconnect(); connect() } } catch (_: Exception) {} }.start()
+    }
+
+    fun verifyAndJoinGame(rawCode: String, onResult: (ok: Boolean, msg: String) -> Unit) {
+        val extracted = if (rawCode.contains("key=", true)) rawCode.substringAfterLast("key=").substringBefore("&") else rawCode
+        val clean = extracted.trim().uppercase(Locale.US).take(32)
+        if (clean.length < 3) { onResult(false, "Введите код (минимум 3 символа)"); return }
+        if (isLocalUserAdmin()) {
+            enterGame(clean, asCreator = true, expiresAtMs = 0L)
+            onResult(true, "👑 Вход организатора выполнен!")
+            return
+        }
+        Thread {
+            try {
+                val tag = bytesToHex(MessageDigest.getInstance("SHA-256").digest("STALKER_PDA_GAME:$clean:GAME_MAIN".toByteArray(StandardCharsets.UTF_8))).take(16).let { "zpda_$it" }
+                val subId = "chk_${System.currentTimeMillis() % 100000}"
+                val req = JSONArray().put("REQ").put(subId).put(JSONObject().put("kinds", JSONArray().put(1)).put("#t", JSONArray().put(tag)).put("limit", 30)).toString()
+                var bestOpenTs = 0L; var bestOwner = ""; var bestExp = 0L; var latestStopTs = 0L
+                val relays = getActiveRelayUrls().take(3)
+                for (rUrl in relays) {
+                    try {
+                        val latch = java.util.concurrent.CountDownLatch(1)
+                        val wsReq = okhttp3.Request.Builder().url(rUrl).build()
+                        val ws = httpClient.newWebSocket(wsReq, object : okhttp3.WebSocketListener() {
+                            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) { webSocket.send(req) }
+                            override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
+                                try {
+                                    val arr = JSONArray(text)
+                                    if (arr.optString(0) == "EVENT" && arr.optString(1) == subId) {
+                                        val ev = arr.getJSONObject(2)
+                                        val pk = ev.optString("pubkey").lowercase(Locale.US)
+                                        if (isAdminPubKey(pk)) {
+                                            val tags = ev.optJSONArray("tags")
+                                            if (tags != null) {
+                                                for (i in 0 until tags.length()) {
+                                                    val t = tags.optJSONArray(i) ?: continue
+                                                    if (t.optString(0) == "zpda") {
+                                                        val p = JSONObject(t.optString(1))
+                                                        val tp = p.optString("tp")
+                                                        val ts = p.optLong("ts")
+                                                        if (tp == "GAME_OPEN" && ts >= bestOpenTs) {
+                                                            bestOpenTs = ts; bestOwner = pk; bestExp = p.optString("ex").toLongOrNull() ?: 0L
+                                                        } else if (tp == "GAME_STOP" && ts > latestStopTs) {
+                                                            latestStopTs = ts
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else if (arr.optString(0) == "EOSE") { webSocket.close(1000, "done"); latch.countDown() }
+                                } catch (_: Exception) {}
+                            }
+                            override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) { latch.countDown() }
+                        })
+                        latch.await(2600, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        try { ws.close(1000, "timeout") } catch (_: Exception) {}
+                    } catch (_: Exception) {}
+                }
+                when {
+                    bestOpenTs == 0L -> onResult(false, "⛔ Код игры не найден или не подтверждён Штабом!")
+                    latestStopTs > 0L && latestStopTs >= bestOpenTs -> onResult(false, "⏹ Игра уже завершена (Стоп-игра)!")
+                    bestExp > 0L && System.currentTimeMillis() >= bestExp -> onResult(false, "⌛ Срок действия кода игры истёк!")
+                    else -> {
+                        enterGame(clean, asCreator = false, expiresAtMs = bestExp)
+                        gameOwnerPubHex = bestOwner
+                        onResult(true, "✅ Допуск в игру «$clean» подтверждён!")
+                    }
+                }
+            } catch (e: Exception) {
+                onResult(false, "Ошибка проверки: ${e.javaClass.simpleName}")
+            }
+        }.start()
     }
 
     private fun roomTagHash(room: String = PUBLIC_ROOM): String {

@@ -104,7 +104,7 @@ internal fun MainActivity.refreshProfileTab() {
             setTextColor(Color.parseColor("#101413")); background = pdaBox("#7FB069", "#7FB069", 4)
             setOnClickListener {
                 val k = etGk.text.toString().trim().uppercase(Locale.US).take(32)
-                if (k.length >= 3) { n.enterGame(k, false); z.sendPresencePing(); refreshAllPdaUi() }
+                if (k.length >= 3) { n.verifyAndJoinGame(k) { ok, msg -> runOnUiThread { Toast.makeText(this@refreshProfileTab, msg, Toast.LENGTH_SHORT).show(); if (ok) { activeChannelCode = "GAME_MAIN"; activeDmPeerHex = "ALL"; z.sendPresencePing(); refreshAllPdaUi() } } } }
             }
         }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = if (n.isLocalUserAdmin()) dp(4) else 0 })
         if (n.isLocalUserAdmin()) {
@@ -113,7 +113,7 @@ internal fun MainActivity.refreshProfileTab() {
                 setTextColor(Color.parseColor("#101413")); background = pdaBox("#CFAF70", "#CFAF70", 4)
                 setOnClickListener {
                     val k = etGk.text.toString().trim().uppercase(Locale.US).take(32).ifEmpty { "ZONE-${(1000..9999).random()}" }
-                    n.enterGame(k, true); z.sendPresencePing(); refreshAllPdaUi()
+                    val exp = System.currentTimeMillis() + 43_200_000L; n.enterGame(k, true, exp); n.publishPacket(ZonePacket(type = "GAME_OPEN", senderCall = z.myCallsign, room = "GAME_MAIN", text = "Игра $k открыта", extra = exp.toString())); activeChannelCode = "GAME_MAIN"; activeDmPeerHex = "ALL"; z.sendPresencePing(); refreshAllPdaUi()
                 }
             }, LinearLayout.LayoutParams(0, dp(32), 1f))
         }
