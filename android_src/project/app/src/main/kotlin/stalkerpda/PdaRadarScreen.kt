@@ -78,15 +78,6 @@ internal fun MainActivity.switchPdaTab(idx: Int) {
 internal fun MainActivity.refreshAllPdaUi() {
     val z = zone ?: return
     val n = nostr
-    val p0 = pageViews.getOrNull(0) as? LinearLayout
-    if (n?.hasActiveGame() != true) {
-        p0?.let { if (it.tag != "GAME_GATE") { it.tag = "GAME_GATE"; renderGameGateOverlay(it) } }
-        return
-    } else if (p0?.tag == "GAME_GATE") {
-        p0.tag = null; p0.removeAllViews()
-        val rebuilt = buildRadarAndMapPage()
-        while (rebuilt.childCount > 0) { val ch = rebuilt.getChildAt(0); rebuilt.removeViewAt(0); p0.addView(ch) }
-    }
     val fac = Faction.fromId(z.myFactionId)
     val st = StalkerStatus.fromId(z.myStatusId)
 
@@ -578,6 +569,16 @@ internal fun MainActivity.renderGameGateOverlay(container: LinearLayout) {
 
 internal fun MainActivity.refreshRadarAndMapTab() {
     val z = zone ?: return
+    val n = nostr
+    val p0 = pageViews.getOrNull(0) as? LinearLayout
+    if (n?.hasActiveGame() != true) {
+        p0?.let { if (it.tag != "GAME_GATE") { it.tag = "GAME_GATE"; renderGameGateOverlay(it) } }
+        return
+    } else if (p0?.tag == "GAME_GATE") {
+        p0.tag = null; p0.removeAllViews()
+        val rebuilt = buildRadarAndMapPage()
+        while (rebuilt.childCount > 0) { val ch = rebuilt.getChildAt(0); rebuilt.removeViewAt(0); p0.addView(ch) }
+    }
     val n = nostr
     val myPub = n?.pubKeyHex.orEmpty()
     pageViews.getOrNull(0)?.findViewWithTag<LinearLayout>("pin_filter_row")?.let { row ->

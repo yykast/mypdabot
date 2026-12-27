@@ -181,6 +181,8 @@ private fun MainActivity.populateQuestBody(box: LinearLayout, q: ZoneQuest, z: Z
 }
 internal fun MainActivity.refreshQuestsTab() {
     if (nostr?.hasActiveGame() != true) {
+        questsListBox.visibility = android.view.View.VISIBLE
+        questDetailBox?.visibility = android.view.View.GONE
         if (questsListBox.tag != "GAME_GATE") {
             questsListBox.tag = "GAME_GATE"
             renderGameGateOverlay(questsListBox)
