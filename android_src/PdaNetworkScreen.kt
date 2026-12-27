@@ -268,6 +268,26 @@ private fun MainActivity.buildDialogChips(z: ZoneEngine, n: NostrZoneClient?) {
         netChannelsBox.addView(chip, lp)
     }
 
+    if (n?.hasActiveGame() == true) {
+        val unrG = z.channelUnread["GAME_MAIN"] ?: 0
+        val isActG = (networkSubTab == 0 && chatPeerPubOrAll == "ALL" && activeChannelCode.equals("GAME_MAIN", true))
+        val gChip = TextView(this).apply {
+            isClickable = true; isFocusable = true
+            text = "🎮 ЭФИР ИГРЫ${if (unrG > 0) " (+$unrG)" else ""}"
+            textSize = 10.5f; typeface = Typeface.MONOSPACE
+            if (isActG || unrG > 0) setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor(if (isActG) "#101413" else if (unrG > 0) "#FFA726" else "#7FB069"))
+            background = pdaBox(if (isActG) "#7FB069" else "#181E1C", "#7FB069", 4)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setOnClickListener {
+                z.channelUnread["GAME_MAIN"] = 0
+                chatPeerPubOrAll = "ALL"; activeChannelCode = "GAME_MAIN"; networkSubTab = 0
+                refreshAllPdaUi()
+            }
+        }
+        netChannelsBox.addView(gChip, lp)
+    }
+
     if (n?.hasActiveGame() == true && (n.privateChannels.size) < NostrZoneClient.MAX_PRIVATE_CHANNELS) {
         val addChip = TextView(this).apply {
             isClickable = true
@@ -413,7 +433,7 @@ internal fun MainActivity.refreshNetworkTab() {
             val vocOn = radio?.isRoomVoiceEnabled(activeChannelCode) != false
             val tapOn = radio?.tapToTalkMode != false
             val chBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = pdaBox(if (isPub) "#181E1C" else "#222018", if (isPub) "#3C4844" else "#CFAF70", 4); setPadding(dp(8), dp(4), dp(8), dp(4)) }
-            chBar.addView(TextView(this).apply { text = if (isPub) "📡 ОБЩИЙ ЭФИР" else "🔒 $roomTitle"; setTextColor(Color.parseColor(if (isPub) "#86948E" else "#CFAF70")); textSize = 10f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            chBar.addView(TextView(this).apply { text = when { isPub -> "📡 ОБЩИЙ ЭФИР"; activeChannelCode.equals("GAME_MAIN", true) -> "🎮 ЭФИР ИГРЫ [${n?.gameKey ?: ""}]"; else -> "🔒 $roomTitle" }; setTextColor(Color.parseColor(if (isPub) "#86948E" else "#CFAF70")); textSize = 10f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             chBar.addView(Button(this).apply { text = if (sndOn) "🔊" else "🔇"; textSize = 10f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0; setTextColor(Color.parseColor(if (sndOn) "#101413" else "#DCE3DF")); background = pdaBox(if (sndOn) "#7FB069" else "#252E2B", "#3C4844", 4); setPadding(dp(7), dp(3), dp(7), dp(3)); setOnClickListener { radio?.toggleRoomSound(activeChannelCode); lastRenderedNetFingerprint = ""; refreshNetworkTab() } }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(3) })
             chBar.addView(Button(this).apply { text = if (vocOn) "🎙 АВТО" else "🎙 ВЫКЛ"; textSize = 9.5f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0; setTextColor(Color.parseColor(if (vocOn) "#101413" else "#DCE3DF")); background = pdaBox(if (vocOn) "#7FB069" else "#252E2B", "#3C4844", 4); setPadding(dp(7), dp(3), dp(7), dp(3)); setOnClickListener { radio?.toggleRoomVoice(activeChannelCode); lastRenderedNetFingerprint = ""; refreshNetworkTab() } }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(3) })
             chBar.addView(Button(this).apply { text = if (tapOn) "КЛИК" else "PTT"; textSize = 9.5f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0; setTextColor(Color.parseColor("#CFAF70")); background = pdaBox("#252E2B", "#CFAF70", 4); setPadding(dp(7), dp(3), dp(7), dp(3)); setOnClickListener { radio?.let { it.tapToTalkMode = !it.tapToTalkMode }; lastRenderedNetFingerprint = ""; refreshNetworkTab() } }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = if (isPub) 0 else dp(3) })
