@@ -537,7 +537,7 @@ internal fun MainActivity.renderGameGateOverlay(container: LinearLayout) {
         text = "👤 ПЕРЕЙТИ В ДОСЬЕ ДЛЯ ВВОДА КОДА"
         textSize = 11f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
         setTextColor(Color.parseColor("#101413")); background = pdaBox("#CFAF70", "#CFAF70", 4)
-        setOnClickListener { selectTab(4) }
+        setOnClickListener { tabButtons.getOrNull(4)?.performClick() }
     }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
     container.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(24) })
 }

@@ -431,7 +431,7 @@ internal fun MainActivity.buildAdminPage(): LinearLayout {
 internal fun MainActivity.refreshAdminTab() {
     val z = zone ?: return; val n = nostr ?: return
     adminBodyBox.removeAllViews()
-    if (!n.isLocalUserAdmin())) return
+    if (!n.isLocalUserAdmin()) return
 
     adminBodyBox.addView(TextView(this).apply {
         text = "☢ ТЕРМИНАЛ УПРАВЛЕНИЯ ЗОНОЙ (АДМИН)"
