@@ -59,7 +59,7 @@
   const S = JSON.parse(localStorage.getItem('zpda_v2') || 'null') || {
     priv: '', call: 'СТАЛКЕР-TG', pass: '', hint: '', fac: 0, st: 0, ru: 0, wallets: {},
     rooms: [], msgs: [], news: [], pins: [], delPins: [], delQuests: [], quests: [], wiki: [], peers: {}, escrow: [], mods: [], bans: [],
-    robLog: [], cancelledTx: [], emit: null, stash: 0, gameKey: '', gameOwner: ''
+    robLog: [], cancelledTx: [], emit: null, stash: 0, gameKey: '', gameOwner: '', gameExp: 0
   };
   S.wallets = S.wallets || {};
   S.delPins = Array.isArray(S.delPins) ? S.delPins : [];
@@ -70,6 +70,8 @@
   if (S.emit === undefined) S.emit = null;
   S.gameKey = typeof S.gameKey === 'string' ? S.gameKey : '';
   S.gameOwner = typeof S.gameOwner === 'string' ? S.gameOwner : '';
+  S.gameExp = Number(S.gameExp) || 0;
+  let pendingGameKey = '';
   S.call = (typeof S.call === 'string' && S.call.trim()) ? S.call : 'СТАЛКЕР-TG';
   S.fac = Number(S.fac) || 0;
   S.st = Number(S.st) || 0;
@@ -79,7 +81,11 @@
   const save = () => { S.msgs = S.msgs.slice(-150); S.delPins = S.delPins.slice(-300); localStorage.setItem('zpda_v2', JSON.stringify(S)); };
   const urlKeyMatch = (location.hash || '').match(/key=([^&]+)/i);
   if (urlKeyMatch) {
-    try { S.gameKey = decodeURIComponent(urlKeyMatch[1]).trim().toUpperCase().slice(0, 32); save(); history.replaceState(null, '', location.pathname + location.search); } catch (_) {}
+    try {
+      const k0 = decodeURIComponent(urlKeyMatch[1]).trim().toUpperCase().slice(0, 32);
+      if (k0.length >= 3 && S.gameKey !== k0) pendingGameKey = k0;
+      history.replaceState(null, '', location.pathname + location.search);
+    } catch (_) {}
   }
   const isMaster = pk => MASTERS.includes((pk || '').toLowerCase());
   const isAdmin = pk => { const c = (pk || '').toLowerCase(); return !!c && (isMaster(c) || S.mods.includes(c)); };
@@ -130,6 +136,7 @@
     }
   };
   setInterval(flushOutbox, 5000);
+  setInterval(() => { if (isGameExpired()) { alert('⌛ Время игровой сессии истекло!'); leaveGameCleanup(); } }, 10000);
 
   const hasGame = () => !!(S.gameKey && S.gameKey.trim());
   const isGameAdmin = () => {
@@ -141,8 +148,58 @@
     const salt = (rm === PUB_ROOM || !gk) ? `STALKER_PDA_ROOM:${rm}` : `STALKER_PDA_GAME:${gk}:${rm}`;
     return 'zpda_' + (await sha(salt)).slice(0, 16);
   };
+  const isGameExpired = () => hasGame() && S.gameExp > 0 && Date.now() >= S.gameExp;
+  async function verifyAndJoinGame(rawCode, onStatus) {
+    const clean = (rawCode.includes('key=') ? decodeURIComponent(rawCode.split('key=')[1].split('&')[0]) : rawCode).trim().toUpperCase().slice(0, 32);
+    if (clean.length < 3) { alert('Введите код игры (минимум 3 символа)'); return false; }
+    if (isAdmin(getPub().toLowerCase())) {
+      S.gameKey = clean; S.gameOwner = getPub().toLowerCase(); S.gameExp = 0; room = 'GAME_MAIN';
+      save(); connect(); sendPing(); render(); return true;
+    }
+    const openWs = Object.values(sockets).filter(ws => ws.readyState === 1);
+    if (!openWs.length) { alert('Нет связи с релеями для проверки кода игры.'); return false; }
+    if (onStatus) onStatus('⏳ Проверка подписи организатора...');
+    const tag = 'zpda_' + (await sha(`STALKER_PDA_GAME:${clean}:GAME_MAIN`)).slice(0, 16);
+    const subId = 'chk_' + Math.random().toString(36).slice(2, 8);
+    return new Promise(resolve => {
+      let bestOpen = null, latestStopTs = 0, done = false;
+      const prevHandlers = new Map();
+      const finish = () => {
+        if (done) return; done = true;
+        openWs.forEach(ws => { try { ws.onmessage = prevHandlers.get(ws) || ws.onmessage; ws.send(JSON.stringify(['CLOSE', subId])); } catch (_) {} });
+        if (!bestOpen) { if (onStatus) onStatus(''); alert('⛔ Код игры не найден или не подтверждён Штабом!'); resolve(false); return; }
+        if (latestStopTs > 0 && latestStopTs >= bestOpen.ts) { if (onStatus) onStatus(''); alert('⏹ Эта игра уже завершена организатором!'); resolve(false); return; }
+        if (bestOpen.exp > 0 && Date.now() >= bestOpen.exp) { if (onStatus) onStatus(''); alert('⌛ Срок действия кода игры истёк!'); resolve(false); return; }
+        S.gameKey = clean; S.gameOwner = bestOpen.owner; S.gameExp = bestOpen.exp; room = 'GAME_MAIN';
+        save(); connect(); sendPing(); render(); resolve(true);
+      };
+      openWs.forEach(ws => {
+        const orig = ws.onmessage;
+        prevHandlers.set(ws, orig);
+        ws.onmessage = e => {
+          if (orig) orig(e);
+          try {
+            const arr = JSON.parse(String(e.data));
+            if (arr[0] === 'EVENT' && arr[1] === subId && arr[2]) {
+              const ev = arr[2], pk = (ev.pubkey || '').toLowerCase();
+              const zt = (ev.tags || []).find(t => t[0] === 'zpda');
+              if (zt && isAdmin(pk)) {
+                const p = JSON.parse(zt[1]);
+                if (p.tp === 'GAME_OPEN') {
+                  const exp = Number(p.ex) || 0;
+                  if (!bestOpen || (p.ts || 0) > bestOpen.ts) bestOpen = { ts: p.ts || 0, owner: pk, exp };
+                } else if (p.tp === 'GAME_STOP' && (p.ts || 0) > latestStopTs) latestStopTs = p.ts || 0;
+              }
+            } else if (arr[0] === 'EOSE' && arr[1] === subId) setTimeout(finish, 300);
+          } catch (_) {}
+        };
+        ws.send(JSON.stringify(['REQ', subId, { kinds:, '#t': [tag], limit: 30 }]));
+      });
+      setTimeout(finish, 3200);
+    });
+  }
   const leaveGameCleanup = () => {
-    S.gameKey = ''; S.gameOwner = ''; S.emit = null;
+    S.gameKey = ''; S.gameOwner = ''; S.gameExp = 0; S.emit = null;
     S.pins = []; S.quests = []; S.peers = {}; S.rooms = [];
     S.msgs = S.msgs.filter(m => m.to === 'ALL' && m.rm === PUB_ROOM);
     room = PUB_ROOM; dmPeer = 'ALL'; mapFollow = false;
@@ -460,7 +517,9 @@
       S.quests.filter(q => q.st === 0 || q.multi).slice(0, 15).forEach(q => {
         sendPkt({ tp: 'QUEST', to: target, tt: q.tt, m: q.d || '', lat: q.lat, lon: q.lon, amt: q.ru || 0, xp: q.xp || 100, ex: `${q.id}|${q.code || ''}|${q.multi ? '1' : '0'}|${q.exp || 0}` });
       });
-    } else if (tp === 'GAME_STOP' && hasGame()) {
+    } else if (tp === 'GAME_OPEN' && hasGame() && isAdmin(pk)) {
+      S.gameExp = Number(p.ex) || 0; S.gameOwner = pk; save();
+    } else if (tp === 'GAME_STOP' && hasGame() && (isAdmin(pk) || pk === S.gameOwner)) {
       alert('⏹ Организатор объявил СТОП-ИГРУ. Тактический контур закрыт.');
       leaveGameCleanup(); return;
     } else if (tp === 'EMISSION') {
