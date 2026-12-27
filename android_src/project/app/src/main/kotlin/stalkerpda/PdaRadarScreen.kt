@@ -525,7 +525,7 @@ private fun MainActivity.makePinMarkerDrawable(icon: String, colorHex: String): 
     return BitmapDrawable(resources, bmp)
 }
 
-private fun MainActivity.renderGameGateOverlay(container: LinearLayout) {
+internal fun MainActivity.renderGameGateOverlay(container: LinearLayout) {
     val z = zone ?: return
     val n = nostr ?: return
     container.removeAllViews()
