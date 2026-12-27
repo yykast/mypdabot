@@ -597,7 +597,7 @@ internal fun MainActivity.refreshRadarAndMapTab() {
             val grpOk = when (pinGroupFilterMode) { "MINE" -> false; "FAC" -> c.factionId == z.myFactionId; "STAFF" -> n?.isAdminPubKey(c.pubHex) == true; else -> true }
             if (distOk && grpOk) {
                 val f = Faction.fromId(c.factionId)
-                blips.add(ZoneRadarView.RadarBlip(c.pubHex, c.callsign, c.lat!!, c.lon!!, f.colorHex, false, "\${f.title} • \${c.rankTitle()} • \${StalkerStatus.fromId(c.statusId).label}"))
+                blips.add(ZoneRadarView.RadarBlip(c.pubHex, c.callsign, c.lat!!, c.lon!!, f.colorHex, false, "${f.title} • ${c.rankTitle()} • ${StalkerStatus.fromId(c.statusId).label}"))
             }
         }
     }
