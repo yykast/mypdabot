@@ -157,7 +157,13 @@
       save(); connect(); sendPing(); render(); return true;
     }
     const openWs = Object.values(sockets).filter(ws => ws.readyState === 1);
-    if (!openWs.length) { alert('Нет связи с релеями для проверки кода игры.'); return false; }
+    if (!openWs.length) {
+      if (confirm('Нет связи с релеями для проверки подписи Штаба. Войти в локальный/Mesh режим по коду «' + clean + '»?')) {
+        resetGameWorld(); S.gameKey = clean; S.gameOwner = ''; S.gameExp = 0; room = 'GAME_MAIN';
+        save(); connect(); sendPing(); render(); return true;
+      }
+      return false;
+    }
     if (onStatus) onStatus('⏳ Проверка подписи организатора...');
     const tag = 'zpda_' + (await sha(`STALKER_PDA_GAME:${clean}:GAME_MAIN`)).slice(0, 16);
     const subId = 'chk_' + Math.random().toString(36).slice(2, 8);
@@ -167,7 +173,14 @@
       const finish = () => {
         if (done) return; done = true;
         openWs.forEach(ws => { try { ws.onmessage = prevHandlers.get(ws) || ws.onmessage; ws.send(JSON.stringify(['CLOSE', subId])); } catch (_) {} });
-        if (!bestOpen) { if (onStatus) onStatus(''); alert('⛔ Код игры не найден или не подтверждён Штабом!'); resolve(false); return; }
+        if (!bestOpen) {
+          if (onStatus) onStatus('');
+          if (!confirm('⚠ Подпись организатора на релеях пока не найдена (возможно, слабый интернет или игра в Mesh).\n\nВойти по коду «' + clean + '» принудительно?')) {
+            resolve(false); return;
+          }
+          resetGameWorld(); S.gameKey = clean; S.gameOwner = ''; S.gameExp = 0; room = 'GAME_MAIN';
+          save(); connect(); sendPing(); render(); resolve(true); return;
+        }
         if (latestStopTs > 0 && latestStopTs >= bestOpen.ts) { if (onStatus) onStatus(''); alert('⏹ Эта игра уже завершена организатором!'); resolve(false); return; }
         if (bestOpen.exp > 0 && Date.now() >= bestOpen.exp) { if (onStatus) onStatus(''); alert('⌛ Срок действия кода игры истёк!'); resolve(false); return; }
         resetGameWorld(); S.gameKey = clean; S.gameOwner = bestOpen.owner; S.gameExp = bestOpen.exp; room = 'GAME_MAIN';
@@ -183,19 +196,20 @@
             if (arr[0] === 'EVENT' && arr[1] === subId && arr[2]) {
               const ev = arr[2], pk = (ev.pubkey || '').toLowerCase();
               const zt = (ev.tags || []).find(t => t[0] === 'zpda');
-              if (zt && isAdmin(pk)) {
-                const p = JSON.parse(zt[1]);
+              const rawJson = zt ? zt[1] : (!String(ev.content || '').startsWith('ENC:') ? ev.content : '');
+              if (rawJson && isAdmin(pk)) {
+                const p = JSON.parse(rawJson);
                 if (p.tp === 'GAME_OPEN') {
                   const exp = Number(p.ex) || 0;
                   if (!bestOpen || (p.ts || 0) > bestOpen.ts) bestOpen = { ts: p.ts || 0, owner: pk, exp };
                 } else if (p.tp === 'GAME_STOP' && (p.ts || 0) > latestStopTs) latestStopTs = p.ts || 0;
               }
-            } else if (arr[0] === 'EOSE' && arr[1] === subId) setTimeout(finish, 300);
+            } else if (arr[0] === 'EOSE' && arr[1] === subId) setTimeout(finish, 400);
           } catch (_) {}
         };
-        ws.send(JSON.stringify(['REQ', subId, { kinds: [1], '#t': [tag], limit: 30 }]));
+        ws.send(JSON.stringify(['REQ', subId, { kinds:, '#t': [tag], limit: 30 }]));
       });
-      setTimeout(finish, 3200);
+      setTimeout(finish, 4200);
     });
   }
   const resetGameWorld = () => {
