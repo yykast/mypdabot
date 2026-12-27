@@ -207,7 +207,7 @@
             } else if (arr[0] === 'EOSE' && arr[1] === subId) setTimeout(finish, 400);
           } catch (_) {}
         };
-        ws.send(JSON.stringify(['REQ', subId, { kinds:, '#t': [tag], limit: 30 }]));
+        ws.send(JSON.stringify(['REQ', subId, { kinds: [1], '#t': [tag], limit: 30 }]));
       });
       setTimeout(finish, 4200);
     });
