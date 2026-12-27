@@ -309,19 +309,19 @@ class NostrZoneClient(private val context: Context) {
     fun isGameAdmin(): Boolean = hasActiveGame() && (isLocalUserAdmin() || (gameOwnerPubHex.isNotEmpty() && gameOwnerPubHex.equals(pubKeyHex, true)))
 
     fun enterGame(code: String, asCreator: Boolean = false) {
-        val clean = code.trim().uppercase(Locale.US).take(32)
+        val extracted = if (code.contains("key=", true)) code.substringAfterLast("key=").substringBefore("&") else code
+        val clean = extracted.trim().uppercase(Locale.US).take(32)
         if (clean.length < 3) return
         gameKey = clean
         gameOwnerPubHex = if (asCreator) pubKeyHex else ""
-        if (isEnabled) { disconnect(); connect() }
+        Thread { try { if (isEnabled) { disconnect(); connect() } } catch (_: Exception) {} }.start()
     }
 
     fun clearGameSession() {
         gameKey = ""
         gameOwnerPubHex = ""
-        privateChannels.clear()
-        saveChannels()
-        if (isEnabled) { disconnect(); connect() }
+        try { privateChannels.clear(); saveChannels() } catch (_: Exception) {}
+        Thread { try { if (isEnabled) { disconnect(); connect() } } catch (_: Exception) {} }.start()
     }
 
     private fun roomTagHash(room: String = PUBLIC_ROOM): String {

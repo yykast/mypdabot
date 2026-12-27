@@ -78,7 +78,7 @@ internal fun MainActivity.refreshProfileTab() {
         gRow.addView(Button(this).apply {
             text = "🚪 ВЫЙТИ"; textSize = 10f; minHeight = 0; minimumHeight = 0
             setTextColor(Color.parseColor("#DCE3DF")); background = pdaBox("#252E2B", "#3C4844", 4)
-            setOnClickListener { z.leaveGameCleanup(); refreshAllPdaUi() }
+            setPadding(0, 0, 0, 0); setOnClickListener { z.leaveGameCleanup(); Toast.makeText(this@refreshProfileTab, "🚪 Вы вышли из игры", Toast.LENGTH_SHORT).show(); refreshProfileTab(); refreshAllPdaUi() }
         }, LinearLayout.LayoutParams(0, dp(32), 0.8f))
         cardGame.addView(gRow)
         if (n.isGameAdmin()) {
@@ -87,7 +87,7 @@ internal fun MainActivity.refreshProfileTab() {
                 setTextColor(Color.WHITE); background = pdaBox("#B71C1C", "#EF5350", 4)
                 setOnClickListener {
                     n.publishPacket(ZonePacket(type = "GAME_STOP", senderCall = z.myCallsign, room = "GAME_MAIN", text = "Стоп-игра"))
-                    z.leaveGameCleanup(); refreshAllPdaUi()
+                    z.leaveGameCleanup(); Toast.makeText(this@refreshProfileTab, "⏹ Стоп-игра объявлена!", Toast.LENGTH_SHORT).show(); refreshProfileTab(); refreshAllPdaUi()
                 }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32)).apply { topMargin = dp(4) })
         }
