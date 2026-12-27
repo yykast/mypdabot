@@ -353,6 +353,7 @@ class NostrZoneClient(private val context: Context) {
         val clean = extracted.trim().uppercase(Locale.US).take(32)
         if (clean.length < 3) { onResult(false, "Введите код (минимум 3 символа)"); return }
         if (isLocalUserAdmin()) {
+            clearGameSession()
             enterGame(clean, asCreator = true, expiresAtMs = 0L)
             onResult(true, "👑 Вход организатора выполнен!")
             return

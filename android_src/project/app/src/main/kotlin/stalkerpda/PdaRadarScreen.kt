@@ -574,7 +574,7 @@ internal fun MainActivity.renderGameGateOverlay(container: LinearLayout) {
                 val k = etCode.text.toString().trim().uppercase(Locale.US).take(32).ifEmpty { "ZONE-${(1000..9999).random()}" }
                 val dMs = durValues.getOrElse(spDur.selectedItemPosition) { 0L }
                 val exp = if (dMs > 0L) System.currentTimeMillis() + dMs else 0L
-                n.enterGame(k, asCreator = true, expiresAtMs = exp)
+                z.leaveGameCleanup(); n.enterGame(k, asCreator = true, expiresAtMs = exp)
                 n.publishPacket(ZonePacket(type = "GAME_OPEN", senderCall = z.myCallsign, room = "GAME_MAIN", text = "Игра $k открыта", extra = exp.toString()))
                 activeChannelCode = "GAME_MAIN"; 
                 z.sendPresencePing(); refreshAllPdaUi()

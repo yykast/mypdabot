@@ -113,7 +113,7 @@ internal fun MainActivity.refreshProfileTab() {
                 setTextColor(Color.parseColor("#101413")); background = pdaBox("#CFAF70", "#CFAF70", 4)
                 setOnClickListener {
                     val k = etGk.text.toString().trim().uppercase(Locale.US).take(32).ifEmpty { "ZONE-${(1000..9999).random()}" }
-                    val exp = System.currentTimeMillis() + 43_200_000L; n.enterGame(k, true, exp); n.publishPacket(ZonePacket(type = "GAME_OPEN", senderCall = z.myCallsign, room = "GAME_MAIN", text = "Игра $k открыта", extra = exp.toString())); activeChannelCode = "GAME_MAIN"; z.sendPresencePing(); refreshAllPdaUi()
+                    val exp = System.currentTimeMillis() + 43_200_000L; z.leaveGameCleanup(); n.enterGame(k, true, exp); n.publishPacket(ZonePacket(type = "GAME_OPEN", senderCall = z.myCallsign, room = "GAME_MAIN", text = "Игра $k открыта", extra = exp.toString())); activeChannelCode = "GAME_MAIN"; z.sendPresencePing(); refreshAllPdaUi()
                 }
             }, LinearLayout.LayoutParams(0, dp(32), 1f))
         }

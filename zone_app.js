@@ -1286,7 +1286,7 @@
       scr.querySelectorAll('[data-qrev]').forEach(b => b.onclick = async () => { const q = S.quests.find(x => x.id === b.dataset.qrev); if (q) { q.st = 2; q.rev = ''; q.revCall = ''; await sendPkt({ tp: 'QUEST_APPROVED', to: (q.ipk || '').toUpperCase(), tt: q.tt, ex: q.id }); save(); render(); } });
       scr.querySelectorAll('[data-qrej]').forEach(b => b.onclick = async () => { const q = S.quests.find(x => x.id === b.dataset.qrej); if (q) { q.rev = ''; q.revCall = ''; await sendPkt({ tp: 'QUEST_REJECTED', to: (q.ipk || '').toUpperCase(), tt: q.tt, ex: q.id }); save(); render(); } });
       scr.querySelectorAll('[data-qm]').forEach(b => b.onclick = () => { const q = S.quests.find(x => x.id === b.dataset.qm); if (q) { mapLat = q.lat; mapLon = q.lon; mapZoom = 16; tab = 0; render(); } });
-      scr.querySelectorAll('[data-qdel]').forEach(b => b.onclick = async () => { if (!myAdm) return; const qid = b.dataset.qdel; if (!(S.delQuests || []).includes(qid)) S.delQuests = [...(S.delQuests || []), qid].slice(-200); S.quests = S.quests.filter(x => x.id !== qid); save(); render(); toast('🗑 Задание удалено'); await sendPkt({ tp: 'QUEST_DEL', ex: qid }); });
+      scr.querySelectorAll('[data-qdel]').forEach(b => b.onclick = async () => { if (!(myAdm || isGameAdmin())) return; const qid = b.dataset.qdel; if (!(S.delQuests || []).includes(qid)) S.delQuests = [...(S.delQuests || []), qid].slice(-200); S.quests = S.quests.filter(x => x.id !== qid); save(); render(); toast('🗑 Задание удалено'); await sendPkt({ tp: 'QUEST_DEL', ex: qid }); });
 
         } else if (tab === 3) {
       const cats = ['ВСЕ', ...new Set(S.wiki.map(w => (w.cat || 'ИНФО').trim().toUpperCase()))];
