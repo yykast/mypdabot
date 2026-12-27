@@ -560,7 +560,7 @@ internal fun MainActivity.renderGameGateOverlay(container: LinearLayout) {
                 runOnUiThread {
                     isEnabled = true; text = "🔑 ВОЙТИ В ИГРУ ПО КОДУ"
                     Toast.makeText(this@renderGameGateOverlay, msg, Toast.LENGTH_SHORT).show()
-                    if (ok) { activeChannelCode = "GAME_MAIN"; activeDmPeerHex = "ALL"; z.sendPresencePing(); refreshAllPdaUi() }
+                    if (ok) { activeChannelCode = "GAME_MAIN"; z.sendPresencePing(); refreshAllPdaUi() }
                 }
             }
         }
@@ -576,7 +576,7 @@ internal fun MainActivity.renderGameGateOverlay(container: LinearLayout) {
                 val exp = if (dMs > 0L) System.currentTimeMillis() + dMs else 0L
                 n.enterGame(k, asCreator = true, expiresAtMs = exp)
                 n.publishPacket(ZonePacket(type = "GAME_OPEN", senderCall = z.myCallsign, room = "GAME_MAIN", text = "Игра $k открыта", extra = exp.toString()))
-                activeChannelCode = "GAME_MAIN"; activeDmPeerHex = "ALL"
+                activeChannelCode = "GAME_MAIN"; 
                 z.sendPresencePing(); refreshAllPdaUi()
                 Toast.makeText(this@renderGameGateOverlay, "👑 Игра «$k» создана! Открыт общий чат.", Toast.LENGTH_SHORT).show()
             }

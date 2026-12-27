@@ -342,48 +342,52 @@ class NostrZoneClient(private val context: Context) {
         }
         Thread {
             try {
-                val tag = bytesToHex(MessageDigest.getInstance("SHA-256").digest("STALKER_PDA_GAME:$clean:GAME_MAIN".toByteArray(StandardCharsets.UTF_8))).take(16).let { "zpda_$it" }
+                val digest = MessageDigest.getInstance("SHA-256").digest("STALKER_PDA_GAME:$clean:GAME_MAIN".toByteArray(StandardCharsets.UTF_8))
+                val tag = "zpda_" + digest.joinToString("") { "%02x".format(it) }.take(16)
                 val subId = "chk_${System.currentTimeMillis() % 100000}"
-                val req = JSONArray().put("REQ").put(subId).put(JSONObject().put("kinds", JSONArray().put(1)).put("#t", JSONArray().put(tag)).put("limit", 30)).toString()
+                val kindsArr = JSONArray().apply { put(1) }
+                val tagsArr = JSONArray().apply { put(tag) }
+                val filter = JSONObject().put("kinds", kindsArr).put("#t", tagsArr).put("limit", 30)
+                val req = JSONArray().apply { put("REQ"); put(subId); put(filter) }.toString()
                 var bestOpenTs = 0L; var bestOwner = ""; var bestExp = 0L; var latestStopTs = 0L
-                val relays = getActiveRelayUrls().take(3)
-                for (rUrl in relays) {
+                val targets = (if (customRelays.isNotEmpty()) customRelays else DEFAULT_RELAYS).take(3)
+                for (rUrl in targets) {
                     try {
                         val latch = java.util.concurrent.CountDownLatch(1)
-                        val wsReq = okhttp3.Request.Builder().url(rUrl).build()
-                        val ws = httpClient.newWebSocket(wsReq, object : okhttp3.WebSocketListener() {
-                            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) { webSocket.send(req) }
-                            override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
+                        val client = object : org.java_websocket.client.WebSocketClient(java.net.URI(rUrl)) {
+                            override fun onOpen(handshakedata: org.java_websocket.handshake.ServerHandshake?) { send(req) }
+                            override fun onMessage(message: String?) {
                                 try {
-                                    val arr = JSONArray(text)
+                                    val arr = JSONArray(message ?: return)
                                     if (arr.optString(0) == "EVENT" && arr.optString(1) == subId) {
                                         val ev = arr.getJSONObject(2)
                                         val pk = ev.optString("pubkey").lowercase(Locale.US)
                                         if (isAdminPubKey(pk)) {
-                                            val tags = ev.optJSONArray("tags")
-                                            if (tags != null) {
-                                                for (i in 0 until tags.length()) {
-                                                    val t = tags.optJSONArray(i) ?: continue
-                                                    if (t.optString(0) == "zpda") {
-                                                        val p = JSONObject(t.optString(1))
-                                                        val tp = p.optString("tp")
-                                                        val ts = p.optLong("ts")
-                                                        if (tp == "GAME_OPEN" && ts >= bestOpenTs) {
-                                                            bestOpenTs = ts; bestOwner = pk; bestExp = p.optString("ex").toLongOrNull() ?: 0L
-                                                        } else if (tp == "GAME_STOP" && ts > latestStopTs) {
-                                                            latestStopTs = ts
-                                                        }
+                                            val tags = ev.optJSONArray("tags") ?: return
+                                            for (i in 0 until tags.length()) {
+                                                val t = tags.optJSONArray(i) ?: continue
+                                                if (t.optString(0) == "zpda") {
+                                                    val p = JSONObject(t.optString(1))
+                                                    val tp = p.optString("tp")
+                                                    val ts = p.optLong("ts")
+                                                    if (tp == "GAME_OPEN" && ts >= bestOpenTs) {
+                                                        bestOpenTs = ts; bestOwner = pk; bestExp = p.optString("ex").toLongOrNull() ?: 0L
+                                                    } else if (tp == "GAME_STOP" && ts > latestStopTs) {
+                                                        latestStopTs = ts
                                                     }
                                                 }
                                             }
                                         }
-                                    } else if (arr.optString(0) == "EOSE") { webSocket.close(1000, "done"); latch.countDown() }
+                                    } else if (arr.optString(0) == "EOSE") { close(); latch.countDown() }
                                 } catch (_: Exception) {}
                             }
-                            override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) { latch.countDown() }
-                        })
-                        latch.await(2600, java.util.concurrent.TimeUnit.MILLISECONDS)
-                        try { ws.close(1000, "timeout") } catch (_: Exception) {}
+                            override fun onClose(code: Int, reason: String?, remote: Boolean) { latch.countDown() }
+                            override fun onError(ex: Exception?) { latch.countDown() }
+                        }
+                        client.connectionLostTimeout = 3
+                        client.connect()
+                        latch.await(2500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        try { client.close() } catch (_: Exception) {}
                     } catch (_: Exception) {}
                 }
                 when {
