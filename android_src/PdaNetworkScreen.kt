@@ -268,7 +268,7 @@ private fun MainActivity.buildDialogChips(z: ZoneEngine, n: NostrZoneClient?) {
         netChannelsBox.addView(chip, lp)
     }
 
-    if ((n?.privateChannels?.size ?: 0) < NostrZoneClient.MAX_PRIVATE_CHANNELS) {
+    if (n?.hasActiveGame() == true && (n.privateChannels.size) < NostrZoneClient.MAX_PRIVATE_CHANNELS) {
         val addChip = TextView(this).apply {
             isClickable = true
             isFocusable = true
@@ -605,7 +605,7 @@ internal fun MainActivity.refreshNetworkTab() {
         chatListBox.addView(topTools)
 
         val now = System.currentTimeMillis()
-        for (c in z.contacts.values.filter { !it.callsign.equals("BRIDGE", true) && !it.callsign.equals("ШТАБ ЗОНЫ", true) }.sortedByDescending { it.lastSeenMs }) {
+        for (c in z.contacts.values.filter { z.isPeerVisible(it) && !it.callsign.equals("ШТАБ ЗОНЫ", true) }.sortedByDescending { it.lastSeenMs }) {
             val fac = Faction.fromId(c.factionId)
             val ageMin = ((now - c.lastSeenMs) / 60_000L).coerceAtLeast(0L)
             val isOnline = ageMin < 5L

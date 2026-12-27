@@ -297,9 +297,36 @@ class NostrZoneClient(private val context: Context) {
         }
     }
 
+    var gameKey: String
+        get() = context.getSharedPreferences("stalker_pda_prefs", Context.MODE_PRIVATE).getString("game_key", "") ?: ""
+        set(v) = context.getSharedPreferences("stalker_pda_prefs", Context.MODE_PRIVATE).edit().putString("game_key", v.trim().uppercase(Locale.US).take(32)).apply()
+
+    var gameOwnerPubHex: String
+        get() = context.getSharedPreferences("stalker_pda_prefs", Context.MODE_PRIVATE).getString("game_owner_pub", "") ?: ""
+        set(v) = context.getSharedPreferences("stalker_pda_prefs", Context.MODE_PRIVATE).edit().putString("game_owner_pub", v.trim().lowercase(Locale.US)).apply()
+
+    fun hasActiveGame(): Boolean = gameKey.isNotEmpty()
+    fun isGameAdmin(): Boolean = hasActiveGame() && (isLocalUserAdmin() || (gameOwnerPubHex.isNotEmpty() && gameOwnerPubHex.equals(pubKeyHex, true)))
+
+    fun enterGame(code: String, asCreator: Boolean = false) {
+        val clean = code.trim().uppercase(Locale.US).take(32)
+        if (clean.length < 3) return
+        gameKey = clean
+        gameOwnerPubHex = if (asCreator) pubKeyHex else ""
+        if (isEnabled) { disconnect(); connect() }
+    }
+
+    fun clearGameSession() {
+        gameKey = ""
+        gameOwnerPubHex = ""
+        privateChannels.clear()
+        saveChannels()
+        if (isEnabled) { disconnect(); connect() }
+    }
+
     private fun roomTagHash(room: String = PUBLIC_ROOM): String {
         val digest = MessageDigest.getInstance("SHA-256")
-            .digest("STALKER_PDA_ROOM:$room".toByteArray(StandardCharsets.UTF_8))
+            .digest((if (room == PUBLIC_ROOM || !hasActiveGame()) "STALKER_PDA_ROOM:$room" else "STALKER_PDA_GAME:$gameKey:$room").toByteArray(StandardCharsets.UTF_8))
         return "zpda_" + digest.take(8).joinToString("") { String.format(Locale.US, "%02x", it) }
     }
 
@@ -571,8 +598,11 @@ private inner class RelayWorker(private val url: String) : Thread() {
                     flushOutbox()
                     val since = (System.currentTimeMillis() / 1000L) - HISTORY_WINDOW_SEC
                     val tagList = JSONArray().put(roomTagHash(PUBLIC_ROOM))
-                    for (ch in privateChannels) {
-                        tagList.put(roomTagHash(ch.code))
+                    if (hasActiveGame()) {
+                        tagList.put(roomTagHash("GAME_MAIN"))
+                        for (ch in privateChannels) {
+                            tagList.put(roomTagHash(ch.code))
+                        }
                     }
                     val filter = JSONObject().apply {
                         put("kinds", JSONArray().put(EVENT_KIND))

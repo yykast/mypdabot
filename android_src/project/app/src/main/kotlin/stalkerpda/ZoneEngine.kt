@@ -25,7 +25,7 @@ class ZoneEngine(
     private fun dispatchPacket(pkt: ZonePacket): Boolean {
         val signed = pkt.copy(
             senderPubHex = nostr.pubKeyHex,
-            room = pkt.room.ifEmpty { nostr.getRoomName() },
+            room = pkt.room.ifEmpty { if (nostr.hasActiveGame() && pkt.type !in listOf("MSG", "VOICE", "TG_PING", "TG_ACK")) "GAME_MAIN" else nostr.getRoomName() },
             isAdminSigned = nostr.isLocalUserAdmin()
         )
         onLocalPacketDispatched?.invoke(signed)
@@ -723,7 +723,38 @@ class ZoneEngine(
         return null
     }
 
-    fun publishMapPin(type: MapPinType, title: String, desc: String, lat: Double, lon: Double, radiusM: Int = 40, durationMs: Long = 86_400_000L): Boolean {
+    companion object {
+        const val DETECT_RANGE_M = 100f
+    }
+
+    fun isPeerVisible(c: StalkerContact): Boolean {
+        if (!nostr.hasActiveGame() || c.callsign.equals("BRIDGE", true) || c.pubHex.equals(nostr.pubKeyHex, true)) return false
+        if (nostr.isGameAdmin() || nostr.isAdminPubKey(c.pubHex)) return true
+        val myRooms = nostr.privateChannels.map { it.code.uppercase(Locale.US) }.toSet()
+        if (c.rooms.any { it.uppercase(Locale.US) in myRooms }) return true
+        return hasGps && c.lat != null && c.lon != null && distanceMeters(myLat, myLon, c.lat!!, c.lon!!) <= DETECT_RANGE_M
+    }
+
+    fun isPinVisible(p: ZonePin): Boolean {
+        if (!nostr.hasActiveGame()) return false
+        val rm = p.room.trim().uppercase(Locale.US)
+        if (rm.isEmpty() || rm == "GAME_MAIN" || nostr.isGameAdmin()) return true
+        return nostr.privateChannels.any { it.code.equals(rm, true) }
+    }
+
+    fun leaveGameCleanup() {
+        nostr.clearGameSession()
+        emissionPhase = EmissionPhase.CALM
+        emissionSecondsLeft = 0
+        pins.clear()
+        quests.clear()
+        contacts.clear()
+        chatHistory.removeAll { it.recipient != "ALL" || !it.room.equals(NostrZoneClient.PUBLIC_ROOM, true) }
+        savePins(); saveQuests(); saveContacts(); saveChat()
+        onWorldUpdated?.invoke()
+    }
+
+    fun publishMapPin(type: MapPinType, title: String, desc: String, lat: Double, lon: Double, radiusM: Int = 40, durationMs: Long = 86_400_000L, targetRoom: String = "GAME_MAIN"): Boolean {
         if (type == MapPinType.BASE && !nostr.isLocalUserAdmin()) {
             onToast?.invoke("Ставить Лагерь/Базу может только Штаб")
             return false
@@ -740,7 +771,8 @@ class ZoneEngine(
             authorCall = myCallsign,
             authorPubHex = nostr.pubKeyHex,
             isOfficial = nostr.isLocalUserAdmin(),
-            expiresAtMs = expAt
+            expiresAtMs = expAt,
+            room = targetRoom.trim().uppercase(Locale.US).ifEmpty { "GAME_MAIN" }
         )
         val pkt = ZonePacket(
             type = "PIN",
@@ -751,7 +783,7 @@ class ZoneEngine(
             lat = lat,
             lon = lon,
             radiusM = radiusM,
-            extra = "${type.code}|${pin.id}|$expAt"
+            extra = "${type.code}|${pin.id}|$expAt|${pin.room}"
         )
         if (!dispatchPacket(pkt)) {
             onToast?.invoke("Нет связи с сетью")
@@ -1254,6 +1286,8 @@ class ZoneEngine(
     private var lastSyncReqMs: Long = 0L
 
     fun sendPresencePing() {
+        if (!nostr.hasActiveGame()) return
+        val myRoomsCsv = nostr.privateChannels.joinToString(",") { it.code }
         dispatchPacket(
             ZonePacket(
                 type = "PING",
@@ -1261,6 +1295,8 @@ class ZoneEngine(
                 factionId = myFactionId,
                 statusId = myStatusId,
                 rankPoints = myRankPoints,
+                room = "GAME_MAIN",
+                extra = myRoomsCsv,
                 lat = if (hasGps) myLat else null,
                 lon = if (hasGps) myLon else null
             )
@@ -1320,6 +1356,12 @@ class ZoneEngine(
                 rankPoints = pkt.rankPoints
                 if (pkt.timestampMs > lastSeenMs || !isExistingContact) {
                     lastSeenMs = pkt.timestampMs.coerceAtMost(System.currentTimeMillis())
+                }
+                if (pkt.type == "PING") {
+                    rooms.clear()
+                    pkt.extra.split(",").map { it.trim().uppercase(Locale.US) }.filter { it.isNotEmpty() }.forEach { rooms.add(it) }
+                } else if (!pkt.room.equals(NostrZoneClient.PUBLIC_ROOM, true) && !pkt.room.equals("GAME_MAIN", true)) {
+                    rooms.add(pkt.room.uppercase(Locale.US))
                 }
                 if (pkt.lat != null && pkt.lon != null) {
                     lat = pkt.lat
@@ -1443,9 +1485,10 @@ class ZoneEngine(
                 val code = pParts.getOrElse(0) { pkt.extra }
                 val pinId = pParts.getOrElse(1) { pkt.id }
                 val expAt = pParts.getOrElse(2) { "0" }.toLongOrNull() ?: 0L
+                val pinRm = pParts.getOrElse(3) { "GAME_MAIN" }.trim().uppercase(Locale.US).ifEmpty { "GAME_MAIN" }
                 if (expAt > 0L && System.currentTimeMillis() >= expAt) return
                 if (pkt.lat != null && pkt.lon != null && !deletedPinIds.contains(pinId) && pins.none { it.id == pinId }) {
-                    pins.add(0, ZonePin(pinId, MapPinType.fromCode(code), pkt.title, pkt.text, pkt.lat, pkt.lon, pkt.radiusM, pkt.senderCall, authorPub, pkt.isAdminSigned, expiresAtMs = expAt))
+                    pins.add(0, ZonePin(pinId, MapPinType.fromCode(code), pkt.title, pkt.text, pkt.lat, pkt.lon, pkt.radiusM, pkt.senderCall, authorPub, pkt.isAdminSigned, expiresAtMs = expAt, room = pinRm))
                     savePins()
                     sound.playIncoming(false)
                 }
@@ -1476,7 +1519,7 @@ class ZoneEngine(
                                     lat = pin.lat,
                                     lon = pin.lon,
                                     radiusM = pin.radiusM,
-                                    extra = "${pin.type.code}|${pin.id}|${pin.expiresAtMs}"
+                                    extra = "${pin.type.code}|${pin.id}|${pin.expiresAtMs}|${pin.room}"
                                 )
                             )
                         }
@@ -1616,6 +1659,12 @@ class ZoneEngine(
                 addNewsLocal(pkt.senderCall, pkt.title, pkt.text, pkt.isAdminSigned)
                 sound.playIncoming(pkt.isAdminSigned)
                 onIncomingAlert?.invoke(pkt.title.ifEmpty { "Сводка Зоны" }, pkt.text, true)
+            }
+            "GAME_STOP" -> {
+                if (nostr.hasActiveGame() && (pkt.isAdminSigned || authorPub.equals(nostr.gameOwnerPubHex, true))) {
+                    onIncomingAlert?.invoke("⏹ СТОП-ИГРА", "Организатор завершил игровую сессию.", true)
+                    leaveGameCleanup()
+                }
             }
             "EMISSION" -> {
                 if (pkt.isAdminSigned) {
@@ -1839,6 +1888,7 @@ class ZoneEngine(
                 put("apk", p.authorPubHex)
                 put("adm", p.isOfficial)
                 put("exp", p.expiresAtMs)
+                put("rm", p.room)
             })
         }
         prefs.edit()
@@ -1869,7 +1919,7 @@ class ZoneEngine(
             })
         }
         prefs.edit()
-            .putString("quests_json", arr.toString())
+            .putString("wallet_json", arr.toString())
             .putString("del_quests", deletedQuestIds.toList().takeLast(300).joinToString(","))
             .apply()
     }
@@ -1963,7 +2013,8 @@ class ZoneEngine(
                                 authorCall = o.optString("a"),
                                 authorPubHex = o.optString("apk"),
                                 isOfficial = o.optBoolean("adm"),
-                                expiresAtMs = exp
+                                expiresAtMs = exp,
+                                room = o.optString("rm", "GAME_MAIN")
                             )
                         )
                     }

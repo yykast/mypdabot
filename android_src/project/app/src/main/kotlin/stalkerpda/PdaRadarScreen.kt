@@ -78,6 +78,15 @@ internal fun MainActivity.switchPdaTab(idx: Int) {
 internal fun MainActivity.refreshAllPdaUi() {
     val z = zone ?: return
     val n = nostr
+    val p0 = pageViews.getOrNull(0) as? LinearLayout
+    if (n?.hasActiveGame() != true) {
+        p0?.let { if (it.findViewWithTag<String>("GAME_GATE") == null) { it.tag = "GAME_GATE"; renderGameGateOverlay(it) } }
+        return
+    } else if (p0?.tag == "GAME_GATE") {
+        p0.tag = null; p0.removeAllViews()
+        val rebuilt = buildRadarAndMapPage()
+        while (rebuilt.childCount > 0) { val ch = rebuilt.getChildAt(0); rebuilt.removeViewAt(0); p0.addView(ch) }
+    }
     val fac = Faction.fromId(z.myFactionId)
     val st = StalkerStatus.fromId(z.myStatusId)
 
@@ -516,6 +525,57 @@ private fun MainActivity.makePinMarkerDrawable(icon: String, colorHex: String): 
     return BitmapDrawable(resources, bmp)
 }
 
+private fun MainActivity.renderGameGateOverlay(container: LinearLayout) {
+    val z = zone ?: return
+    val n = nostr ?: return
+    container.removeAllViews()
+    val card = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = pdaBox("#181E1C", "#CFAF70", 6)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+    }
+    card.addView(TextView(this).apply {
+        text = "🔒 ТАКТИЧЕСКИЙ КОНТУР ЗАБЛОКИРОВАН"
+        setTextColor(Color.parseColor("#CFAF70"))
+        textSize = 13f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
+    })
+    card.addView(TextView(this).apply {
+        text = "Карта, GPS, метки, задачи и закрытые каналы изолированы. Введите Код допуска игры от организатора.\n\nОткрытое Радио Базы (ZONE-PUBLIC) и ВИКИ доступны без кода."
+        setTextColor(Color.parseColor("#86948E"))
+        textSize = 11f; typeface = Typeface.MONOSPACE; setPadding(0, dp(6), 0, dp(10))
+    })
+    val etCode = EditText(this).apply {
+        hint = "Код допуска игры (напр. КОРДОН-26)"
+        setTextColor(Color.parseColor("#DCE3DF"))
+        setHintTextColor(Color.parseColor("#86948E"))
+        typeface = Typeface.MONOSPACE
+    }
+    card.addView(etCode)
+    card.addView(Button(this).apply {
+        text = "🔑 ВОЙТИ В ИГРУ ПО КОДУ"
+        textSize = 11f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
+        setTextColor(Color.parseColor("#101413")); background = pdaBox("#7FB069", "#7FB069", 4)
+        setOnClickListener {
+            val k = etCode.text.toString().trim().uppercase(Locale.US).take(32)
+            if (k.length < 3) { Toast.makeText(this@renderGameGateOverlay, "Введите код (минимум 3 символа)", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            n.enterGame(k, asCreator = false); z.sendPresencePing(); refreshAllPdaUi()
+        }
+    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(8) })
+    if (n.isLocalUserAdmin()) {
+        card.addView(Button(this).apply {
+            text = "👑 СОЗДАТЬ НОВУЮ ИГРУ (ОРГАНИЗАТОР)"
+            textSize = 11f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#101413")); background = pdaBox("#CFAF70", "#CFAF70", 4)
+            setOnClickListener {
+                val k = etCode.text.toString().trim().uppercase(Locale.US).take(32).ifEmpty { "ZONE-${(1000..9999).random()}" }
+                n.enterGame(k, asCreator = true); z.sendPresencePing(); refreshAllPdaUi()
+                Toast.makeText(this@renderGameGateOverlay, "👑 Игра «$k» запущена!", Toast.LENGTH_SHORT).show()
+            }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(6) })
+    }
+    container.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(24) })
+}
+
 internal fun MainActivity.refreshRadarAndMapTab() {
     val z = zone ?: return
     val n = nostr
@@ -532,7 +592,7 @@ internal fun MainActivity.refreshRadarAndMapTab() {
                 setPadding(dp(7), dp(4), dp(7), dp(4)); setOnClickListener { pinDistFilterMeters = dv; refreshRadarAndMapTab() }
             }, lp)
         }
-        for ((gc, lbl) in listOf("ALL" to "👥 ВСЕ", "MINE" to "⭐ МОИ", "FAC" to "🛡 ГРУППА", "STAFF" to "👑 ШТАБ")) {
+        for ((gc, lbl) in listOf("ALL" to "👥 ВСЕ", "SQUAD" to "🔒 ОТРЯД", "MINE" to "⭐ МОИ", "FAC" to "🛡 ФРАКЦИЯ", "STAFF" to "👑 ШТАБ")) {
             val act = (pinGroupFilterMode == gc)
             row.addView(TextView(this).apply {
                 text = lbl; textSize = 9.5f; typeface = Typeface.MONOSPACE; if (act) setTypeface(typeface, Typeface.BOLD)
@@ -544,8 +604,10 @@ internal fun MainActivity.refreshRadarAndMapTab() {
     }
     if (mapFollowMe && isMapLayerMode && z.hasGps) osmMap?.controller?.animateTo(GeoPoint(z.myLat, z.myLon))
     val visiblePins = z.pins.filter { p ->
+        if (!z.isPinVisible(p)) return@filter false
         val distOk = pinDistFilterMeters <= 0f || !z.hasGps || z.distanceMeters(z.myLat, z.myLon, p.lat, p.lon) <= pinDistFilterMeters
         val grpOk = when (pinGroupFilterMode) {
+            "SQUAD" -> p.room.isNotEmpty() && !p.room.equals("GAME_MAIN", true)
             "MINE" -> p.authorPubHex.equals(myPub, true) || p.authorCall.equals(z.myCallsign, true)
             "FAC" -> (if (p.authorPubHex.equals(myPub, true)) z.myFactionId else (z.contacts[p.authorPubHex.lowercase(Locale.US)]?.factionId ?: -1)) == z.myFactionId
             "STAFF" -> p.isOfficial || n?.isAdminPubKey(p.authorPubHex) == true
@@ -555,7 +617,7 @@ internal fun MainActivity.refreshRadarAndMapTab() {
     }
     val blips = mutableListOf<ZoneRadarView.RadarBlip>()
     for (c in z.contacts.values) {
-        if (c.lat != null && c.lon != null) {
+        if (z.isPeerVisible(c) && c.lat != null && c.lon != null) {
             val distOk = pinDistFilterMeters <= 0f || !z.hasGps || z.distanceMeters(z.myLat, z.myLon, c.lat!!, c.lon!!) <= pinDistFilterMeters
             val grpOk = when (pinGroupFilterMode) { "MINE" -> false; "FAC" -> c.factionId == z.myFactionId; "STAFF" -> n?.isAdminPubKey(c.pubHex) == true; else -> true }
             if (distOk && grpOk) {
@@ -684,6 +746,17 @@ private fun MainActivity.showAddMapPinDialog() {
     }
     rg.addView(rbGps); rg.addView(rbAim)
     rg.check(if (hasCrosshair) rbAim.id else rbGps.id)
+    val scopeCodes = mutableListOf("GAME_MAIN")
+    val scopeLabels = mutableListOf("🌐 Общая метка (видят все в игре)")
+    for (ch in nostr?.privateChannels.orEmpty()) {
+        scopeCodes.add(ch.code)
+        scopeLabels.add("🔒 Только отряд: ${ch.displayTitle()}")
+    }
+    val spScope = Spinner(this).apply {
+        adapter = ArrayAdapter(this@showAddMapPinDialog, android.R.layout.simple_spinner_dropdown_item, scopeLabels)
+        val idx = scopeCodes.indexOf(activeChannelCode)
+        if (idx > 0) setSelection(idx)
+    }
     val etTitle = EditText(this).apply { hint = "Название точки (напр. Схрон у дерева)" }
     val etDesc = EditText(this).apply { hint = "Примечание" }
     val etRad = EditText(this).apply { hint = "Радиус зоны в метрах (по умолч. 40)"; inputType = InputType.TYPE_CLASS_NUMBER }
@@ -701,7 +774,7 @@ private fun MainActivity.showAddMapPinDialog() {
         override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
     }
 
-    box.addView(sp); box.addView(rg); box.addView(etTitle); box.addView(etDesc); box.addView(etRad); box.addView(spTtl)
+    box.addView(sp); box.addView(spScope); box.addView(rg); box.addView(etTitle); box.addView(etDesc); box.addView(etRad); box.addView(spTtl)
     AlertDialog.Builder(this)
         .setTitle("📌 Новая метка на карту")
         .setView(box)
@@ -712,7 +785,8 @@ private fun MainActivity.showAddMapPinDialog() {
             val tLat = if (useAim) center!!.latitude else z.myLat
             val tLon = if (useAim) center!!.longitude else z.myLon
             val durMs = ttlValues[spTtl.selectedItemPosition]
-            z.publishMapPin(picked, etTitle.text.toString().trim(), etDesc.text.toString().trim(), tLat, tLon, rad, durMs)
+            val targetRm = scopeCodes.getOrElse(spScope.selectedItemPosition) { "GAME_MAIN" }
+            z.publishMapPin(picked, etTitle.text.toString().trim(), etDesc.text.toString().trim(), tLat, tLon, rad, durMs, targetRm)
         }
         .setNegativeButton("Отмена", null)
         .show()

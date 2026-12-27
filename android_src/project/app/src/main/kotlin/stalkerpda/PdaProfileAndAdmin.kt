@@ -20,6 +20,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
+import java.util.Locale
 
 internal fun MainActivity.buildProfileAndWalletPage(): LinearLayout {
     val root = LinearLayout(this).apply {
@@ -55,6 +56,72 @@ internal fun MainActivity.refreshProfileTab() {
     profileBodyBox.removeAllViews()
 
     val fac = Faction.fromId(z.myFactionId)
+    val cardGame = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = pdaBox("#181E1C", if (n.hasActiveGame()) "#7FB069" else "#CFAF70", 6)
+        setPadding(dp(10), dp(8), dp(10), dp(8))
+    }
+    if (n.hasActiveGame()) {
+        cardGame.addView(TextView(this).apply {
+            text = "🎮 АКТИВНАЯ ИГРА: ${n.gameKey}${if (n.isGameAdmin()) " [ОРГАНИЗАТОР]" else ""}"
+            setTextColor(Color.parseColor("#7FB069")); textSize = 12f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
+        })
+        val gRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0) }
+        gRow.addView(Button(this).apply {
+            text = "🔗 ССЫЛКА-ПРОПУСК"; textSize = 10f; minHeight = 0; minimumHeight = 0
+            setTextColor(Color.parseColor("#101413")); background = pdaBox("#CFAF70", "#CFAF70", 4)
+            setOnClickListener {
+                val link = "https://github.io{n.gameKey}"
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("GAME_LINK", link))
+                Toast.makeText(this@refreshProfileTab, "Ссылка-пропуск скопирована!", Toast.LENGTH_SHORT).show()
+            }
+        }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = dp(4) })
+        gRow.addView(Button(this).apply {
+            text = "🚪 ВЫЙТИ"; textSize = 10f; minHeight = 0; minimumHeight = 0
+            setTextColor(Color.parseColor("#DCE3DF")); background = pdaBox("#252E2B", "#3C4844", 4)
+            setOnClickListener { z.leaveGameCleanup(); refreshAllPdaUi() }
+        }, LinearLayout.LayoutParams(0, dp(32), 0.8f))
+        cardGame.addView(gRow)
+        if (n.isGameAdmin()) {
+            cardGame.addView(Button(this).apply {
+                text = "⏹ СТОП-ИГРА (ДЛЯ ВСЕХ)"; textSize = 10f; minHeight = 0; minimumHeight = 0
+                setTextColor(Color.WHITE); background = pdaBox("#B71C1C", "#EF5350", 4)
+                setOnClickListener {
+                    n.publishPacket(ZonePacket(type = "GAME_STOP", senderCall = z.myCallsign, room = "GAME_MAIN", text = "Стоп-игра"))
+                    z.leaveGameCleanup(); refreshAllPdaUi()
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32)).apply { topMargin = dp(4) })
+        }
+    } else {
+        cardGame.addView(TextView(this).apply {
+            text = "🔒 ТАКТИЧЕСКИЙ КОНТУР (НЕ АКТИВЕН)"
+            setTextColor(Color.parseColor("#CFAF70")); textSize = 11.5f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD)
+        })
+        val etGk = EditText(this).apply { hint = "Код игры"; setTextColor(Color.parseColor("#DCE3DF")); typeface = Typeface.MONOSPACE }
+        cardGame.addView(etGk)
+        val gRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        gRow.addView(Button(this).apply {
+            text = "🔑 ВОЙТИ"; textSize = 10f; minHeight = 0; minimumHeight = 0
+            setTextColor(Color.parseColor("#101413")); background = pdaBox("#7FB069", "#7FB069", 4)
+            setOnClickListener {
+                val k = etGk.text.toString().trim().uppercase(Locale.US).take(32)
+                if (k.length >= 3) { n.enterGame(k, false); z.sendPresencePing(); refreshAllPdaUi() }
+            }
+        }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = if (n.isLocalUserAdmin()) dp(4) else 0 })
+        if (n.isLocalUserAdmin()) {
+            gRow.addView(Button(this).apply {
+                text = "👑 СОЗДАТЬ"; textSize = 10f; minHeight = 0; minimumHeight = 0
+                setTextColor(Color.parseColor("#101413")); background = pdaBox("#CFAF70", "#CFAF70", 4)
+                setOnClickListener {
+                    val k = etGk.text.toString().trim().uppercase(Locale.US).take(32).ifEmpty { "ZONE-${(1000..9999).random()}" }
+                    n.enterGame(k, true); z.sendPresencePing(); refreshAllPdaUi()
+                }
+            }, LinearLayout.LayoutParams(0, dp(32), 1f))
+        }
+        cardGame.addView(gRow)
+    }
+    profileBodyBox.addView(cardGame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+
     val cardProfile = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = pdaBox("#181E1C", "#3C4844", 6)

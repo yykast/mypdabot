@@ -5,14 +5,24 @@ import java.util.Locale
 import java.util.UUID
 
 object ZoneConfig {
-    // Впиши сюда свой 64-символьный hex pubkey из вкладки "Досье", чтобы получить права Глобального Админа
-    const val MASTER_ADMIN_PUBKEY = ""
+    const val MASTER_ADMIN_PUBKEY = "fc38a15c9d583c5f83c09bb9ba334ffcb0ec85ee324418f9744475999ab71e48"
     const val STARTING_BALANCE_RU = 1000
     const val HACK_DURATION_SEC = 20
     const val HACK_LOOT_PERCENT = 35
     const val HACK_COOLDOWN_MS = 45 * 60 * 1000L
-}
+    const val TG_BOT_TOKEN = "1082393441:AAHY0aGbDKr-tJ2ZPG11jSnxAXOe11ozrEc"
+    const val TG_CHAT_ID = -1001425102212L
+const val TG_MINI_APP_URL = "https://yykast." + "github.io/mypdabot/"
+    const val TG_API_MIRROR = "https://tg-pda-proxy." + "yy-kast.workers.dev"
+    const val UPDATE_CHECK_URL = "https://yykast." + "github.io/mypdabot/version.json"
 
+    fun appVersion(ctx: android.content.Context): String = try {
+        val v = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "4.0"
+        "v$v"
+    } catch (_: Exception) {
+        "v4.0"
+    }
+}
 enum class Faction(val id: Int, val title: String, val colorHex: String, val tag: String) {
     LONER(0, "Одиночки", "#CFAF70", "ОДИН"),
     DUTY(1, "Долг", "#E53935", "ДОЛГ"),
@@ -74,7 +84,8 @@ data class StalkerContact(
     var lon: Double? = null,
     var lastSeenMs: Long = System.currentTimeMillis(),
     var unreadCount: Int = 0,
-    var lastHackedByMeMs: Long = 0L
+    var lastHackedByMeMs: Long = 0L,
+    val rooms: MutableSet<String> = mutableSetOf()
 ) {
     fun rankTitle(): String = when {
         rankPoints >= 5000 -> "Мастер"
@@ -93,8 +104,10 @@ data class ZonePin(
     val lon: Double,
     val radiusM: Int = 40,
     val authorCall: String = "",
+    val authorPubHex: String = "",
     val isOfficial: Boolean = false,
-    val createdAtMs: Long = System.currentTimeMillis()
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val expiresAtMs: Long = 0L
 )
 
 data class ZoneQuest(
@@ -110,7 +123,11 @@ data class ZoneQuest(
     val rewardRu: Int = 0,
     val rewardXp: Int = 100,
     val isOfficial: Boolean = false,
-    var state: Int = 0
+    val isMultiUser: Boolean = false,
+    val expiresAtMs: Long = 0L,
+    var state: Int = 0,
+    var pendingReviewerPubHex: String = "",
+    var pendingReviewerCall: String = ""
 )
 
 data class ZoneNewsItem(

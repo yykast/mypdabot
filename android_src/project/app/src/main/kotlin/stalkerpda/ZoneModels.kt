@@ -84,7 +84,8 @@ data class StalkerContact(
     var lon: Double? = null,
     var lastSeenMs: Long = System.currentTimeMillis(),
     var unreadCount: Int = 0,
-    var lastHackedByMeMs: Long = 0L
+    var lastHackedByMeMs: Long = 0L,
+    val rooms: MutableSet<String> = mutableSetOf()
 ) {
     fun rankTitle(): String = when {
         rankPoints >= 5000 -> "Мастер"
