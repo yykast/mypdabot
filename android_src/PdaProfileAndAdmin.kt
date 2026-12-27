@@ -71,7 +71,7 @@ internal fun MainActivity.refreshProfileTab() {
             text = "🔗 ССЫЛКА-ПРОПУСК"; textSize = 10f; minHeight = 0; minimumHeight = 0
             setTextColor(Color.parseColor("#101413")); background = pdaBox("#CFAF70", "#CFAF70", 4)
             setOnClickListener {
-                val link = "https://github.io{n.gameKey}"
+                val link = ZoneConfig.TG_MINI_APP_URL + "#key=" + n.gameKey
                 (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("GAME_LINK", link))
                 Toast.makeText(this@refreshProfileTab, "Ссылка-пропуск скопирована!", Toast.LENGTH_SHORT).show()
             }
